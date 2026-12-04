@@ -1,0 +1,4 @@
+tests/*.exe
+.pio/
+preview/.chrome-profile/
+__pycache__/

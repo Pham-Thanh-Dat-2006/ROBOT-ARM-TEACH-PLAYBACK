@@ -1,0 +1,10 @@
+{
+	"autodeskProduct":	"Fusion",
+	"type":	"script",
+	"author":	"RobotArm",
+	"description":	{
+		"":	"Dung vo hop dieu khien Robot Arm 2 khoang 215x205x70mm + nap mica 3mm va xuat file STEP"
+	},
+	"supportedOS":	"windows|mac",
+	"editEnabled":	true
+}
