@@ -9,8 +9,9 @@
             "name": "PlatformIO",
             "includePath": [
                 "C:/Users/admin/Downloads/robotarm",
-                "C:/Users/admin/Downloads/robotarm/.pio/libdeps/buttons/Adafruit PWM Servo Driver Library",
-                "C:/Users/admin/Downloads/robotarm/.pio/libdeps/buttons/Adafruit BusIO",
+                "C:/Users/admin/Downloads/robotarm/.pio/libdeps/all/PubSubClient/src",
+                "C:/Users/admin/Downloads/robotarm/.pio/libdeps/all/Adafruit PWM Servo Driver Library",
+                "C:/Users/admin/Downloads/robotarm/.pio/libdeps/all/Adafruit BusIO",
                 "C:/Users/admin/.platformio/packages/framework-arduinoespressif32/libraries/Wire/src",
                 "C:/Users/admin/.platformio/packages/framework-arduinoespressif32/cores/esp32",
                 "C:/Users/admin/.platformio/packages/framework-arduinoespressif32-esp32-libs/dio_qspi/include",
@@ -446,8 +447,9 @@
                 "limitSymbolsToIncludedHeaders": true,
                 "path": [
                     "C:/Users/admin/Downloads/robotarm",
-                    "C:/Users/admin/Downloads/robotarm/.pio/libdeps/buttons/Adafruit PWM Servo Driver Library",
-                    "C:/Users/admin/Downloads/robotarm/.pio/libdeps/buttons/Adafruit BusIO",
+                    "C:/Users/admin/Downloads/robotarm/.pio/libdeps/all/PubSubClient/src",
+                    "C:/Users/admin/Downloads/robotarm/.pio/libdeps/all/Adafruit PWM Servo Driver Library",
+                    "C:/Users/admin/Downloads/robotarm/.pio/libdeps/all/Adafruit BusIO",
                     "C:/Users/admin/.platformio/packages/framework-arduinoespressif32/libraries/Wire/src",
                     "C:/Users/admin/.platformio/packages/framework-arduinoespressif32/cores/esp32",
                     "C:/Users/admin/.platformio/packages/framework-arduinoespressif32-esp32-libs/dio_qspi/include",

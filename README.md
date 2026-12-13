@@ -38,17 +38,14 @@
 
 ```text
 robotarm/
-├── robot_arm_all/          # [KHUYÊN DÙNG] Firmware gộp 3-trong-1 (Nút bấm + Web + Isaac Sim MQTT)
-├── robot_arm_buttons/      # Firmware riêng cho chế độ 3 nút bấm (không Wi-Fi)
-├── robot_arm_web/          # Firmware riêng cho chế độ Web (Wi-Fi AP)
-├── robot_arm_isaac/        # Firmware riêng cho 3 nút bấm + Isaac Sim MQTT
+├── robot_arm_all/          # [FIRMWARE CHÍNH] Bản gộp 3-trong-1 (3 nút bấm + Web + Isaac Sim MQTT)
+├── robot_arm_web/          # Firmware riêng cho chế độ Web (Wi-Fi AP, dùng kèm bộ unit test C++)
 ├── isaac_robot/            # Bộ mô phỏng NVIDIA Isaac Sim 6.1 (USD scene, teach_repeat.py, mqtt_sync.py)
 ├── cad/                    # File thiết kế CAD hộp điều khiển & nắp hộp in 3D (.stl, script Fusion 360)
+├── docs/images/            # Hình ảnh sản phẩm (CAD, nguyên mẫu thực tế, Isaac Sim)
 ├── preview/                # Bản xem trước giao diện Web chạy trực tiếp trên trình duyệt (mock API)
-├── step_test/              # Sketch test nhanh động cơ bước qua Serial
-├── servo_test/             # Sketch test nhanh 1 servo qua Serial
 ├── tests/                  # Bộ unit test C++ kiểm tra nội suy quỹ đạo và logic firmware
-└── platformio.ini          # Cấu hình build/upload bằng PlatformIO (all, buttons, web, isaac)
+└── platformio.ini          # Cấu hình build/upload bằng PlatformIO (mặc định: all)
 ```
 
 ---
@@ -108,7 +105,7 @@ cd robotarm
 pio run -e all -t upload
 pio device monitor -b 115200
 ```
-*(Có thể thay `-e all` bằng `-e buttons`, `-e web`, hoặc `-e isaac` nếu muốn nạp bản riêng lẻ.)*
+*(Có thể thay `-e all` bằng `-e web` nếu chỉ muốn nạp bản Web độc lập.)*
 
 ### Bước 3: Cài đặt phần mô phỏng NVIDIA Isaac Sim (Tùy chọn)
 Trên máy Linux đã cài **NVIDIA Isaac Sim 6.1**:

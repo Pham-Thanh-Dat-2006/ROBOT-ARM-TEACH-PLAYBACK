@@ -7,3 +7,4 @@ __pycache__/
 .theia/
 **/.theia/
 arm_isaacsim.zip
+*.log
