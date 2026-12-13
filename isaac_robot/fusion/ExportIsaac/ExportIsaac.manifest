@@ -1,0 +1,8 @@
+{
+  "autodeskProduct": "Fusion360",
+  "type": "script",
+  "author": "Robot Arm project",
+  "description": {"": "Export solid meshes, assembly STEP and joint metadata for Isaac Sim."},
+  "supportedOS": "windows|mac",
+  "editEnabled": true
+}

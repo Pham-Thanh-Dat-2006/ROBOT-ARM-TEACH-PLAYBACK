@@ -29,8 +29,10 @@ int main() {
   assert(server.code == 200 && armed);
   for (uint8_t i = 0; i < cfg::SERVO_COUNT; ++i) {
     const uint8_t channel = cfg::CHANNEL[i];
+    const float us = cfg::MIN_US[i] + (cfg::MAX_US[i] - cfg::MIN_US[i]) * cfg::START_DEG[i] / 180.0f;
+    const uint16_t expectedTicks = uint16_t(lroundf(us * cfg::SERVO_HZ * 4096.0f / 1000000.0f));
     assert(fakeOn[channel] == i * 4096U / cfg::SERVO_COUNT);
-    assert(((fakeOff[channel] - fakeOn[channel]) & 0xFFF) == 307); // 1500us at 50Hz
+    assert(((fakeOff[channel] - fakeOn[channel]) & 0xFFF) == expectedTicks);
   }
   // Full logical servo range must work through the API, including the gripper.
   for (uint8_t axis = 1; axis <= cfg::SERVO_COUNT; ++axis) {
@@ -45,7 +47,7 @@ int main() {
       assert(server.code == 400 && !motion.active);
     }
   }
-  for (const char *bad : {"", "abc", "1x", "999999999999999", "801"}) {
+  for (const char *bad : {"", "abc", "1x", "999999999999999", "901"}) {
     post("move", {{"axis", "0"}, {"value", bad}, {"ms", "500"}});
     assert(server.code == 400 && !motion.active);
   }
@@ -93,13 +95,13 @@ int main() {
   const auto beforeHomeSteps = emittedSteps;
   post("start"); assert(server.code == 200 && motion.active);
   assert(motion.current.base == 20 && motion.current.servo[0] == 120);
-  assert(motion.target().base == 0 && motion.target().servo[0] == 90);
+  assert(motion.target().base == 0 && motion.target().servo[0] == cfg::START_DEG[0]);
   assert(poseRevision > beforeHomeRevision);
   sendStatus();
   assert(server.body.value.find("\"targetBase\":0") != std::string::npos);
   post("start"); assert(server.code == 409); // no overlapping commands
-  tickFor(6000);
-  assert(!motion.active && motion.current.base == 0 && motion.current.servo[0] == 90);
+  tickFor(8000);
+  assert(!motion.active && motion.current.base == 0 && motion.current.servo[0] == cfg::START_DEG[0]);
   assert(emittedSteps - beforeHomeSteps == 20);
   // Stop mid-return preserves the interpolated pose and locks further commands.
   post("move", {{"axis", "0"}, {"value", "80"}, {"ms", "500"}});

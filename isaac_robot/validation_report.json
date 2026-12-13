@@ -1,0 +1,125 @@
+{
+  "scene_sha256": "fd50321c226ef57540f610e1b84ecb7f1dae33d0456e70f056964820be212f33",
+  "cad_parts": 27,
+  "rigid_links": 13,
+  "control_axes": 6,
+  "loop_closures": 2,
+  "gripper_source": "gripper_new.step",
+  "gripper_source_sha256": "aaf03fc18977657e61e8e47454e840ac65504bf64f6f415ee83a337b44e01c22",
+  "gripper_profile": {
+    "source": "gripper_new.step",
+    "cad_directory": "gripper_new",
+    "roles": {
+      "servo": 0,
+      "mount": 1,
+      "pinion": 2,
+      "lever_lower": 3,
+      "lever_upper": 4,
+      "finger_lower": 7,
+      "finger_upper": 8,
+      "follower_lower": 5,
+      "follower_upper": 6
+    },
+    "mount_mm": [
+      29.874679,
+      -10.0,
+      -10.383226
+    ],
+    "reference_x_mm": 27.524679185205898,
+    "pivots_yz_mm": {
+      "lever_lower": [
+        39.0,
+        -24.87260279110935
+      ],
+      "finger_lower": [
+        59.081156941837776,
+        -28.99656019830126
+      ],
+      "lever_upper": [
+        39.0,
+        6.127397208890734
+      ],
+      "finger_upper": [
+        58.949868327400964,
+        10.844679659559729
+      ],
+      "follower_lower": [
+        65.00000096857619,
+        -14.38322506968499
+      ],
+      "return_lower": [
+        84.85058541487385,
+        -16.82336792211042
+      ],
+      "follower_upper": [
+        65.00000096857534,
+        -4.383226764692013
+      ],
+      "return_upper": [
+        84.75385472441033,
+        -1.2550864556435983
+      ],
+      "pinion": [
+        12.999997130107886,
+        -24.477918478498047
+      ]
+    },
+    "tool_center_mm": [
+      27.524679185205898,
+      101.29324543768453,
+      -9.016003861027396
+    ],
+    "closed_jaw_gap_mm": 1.735504227655559,
+    "finger_tip_y_mm": 109.29324543768453,
+    "open_rad": -0.65,
+    "closed_rad": 0,
+    "pinion_ratio": -1.4761904761904763,
+    "note": "Joint bores recovered from STEP. Limits/drive gains remain simulation settings.",
+    "lever_lower_length_mm": 20.50024118928976,
+    "lever_upper_length_mm": 20.50000000000063
+  },
+  "base_drive": {
+    "mode": "ideal_direct_1_to_1",
+    "cad": "NEMA 17 Motor.step",
+    "housing_link": "base",
+    "shaft_link": "shoulder_mount",
+    "joint": "base_yaw",
+    "transmission_geometry": false,
+    "hardware_mounting_verified": false
+  },
+  "step_roundtrip": {
+    "passed": true,
+    "body_count": 27,
+    "world_bounds_match_simulation_meshes": true
+  },
+  "unit_tests": {
+    "passed": true,
+    "count": 5
+  },
+  "physical_pick_place": {
+    "lifted": true,
+    "max_object_height_m": 0.07001076638698578,
+    "final_position_m": [
+      0.10019837319850922,
+      -0.15008358657360077,
+      0.009999998845160007
+    ],
+    "placement_xy_error_m": 0.0002152641195673177,
+    "passed": true,
+    "scene_sha256": "fd50321c226ef57540f610e1b84ecb7f1dae33d0456e70f056964820be212f33"
+  },
+  "recorded_replay": {
+    "lifted": true,
+    "max_object_height_m": 0.0699811577796936,
+    "final_position_m": [
+      0.10018264502286911,
+      -0.15013395249843597,
+      0.009999998845160007
+    ],
+    "placement_xy_error_m": 0.00022650049937273178,
+    "passed": true,
+    "scene_sha256": "fd50321c226ef57540f610e1b84ecb7f1dae33d0456e70f056964820be212f33"
+  },
+  "previous_version_backup": "backups/before_gripper_new",
+  "limitations": "Hardware calibration and physical servo/stepper limits remain unverified; see README.md."
+}

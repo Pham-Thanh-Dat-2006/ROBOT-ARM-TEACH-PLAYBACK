@@ -1,0 +1,83 @@
+{
+  "version": "2.0.0",
+  "inputs": [
+    {
+      "id": "comPort",
+      "type": "promptString",
+      "description": "Cong COM cua ESP32 (vd: COM8)",
+      "default": "COM8"
+    }
+  ],
+  "tasks": [
+    {
+      "label": "Nap: Che do NUT BAM (robot_arm_buttons)",
+      "type": "process",
+      "command": "C:\\Users\\admin\\AppData\\Local\\Programs\\Arduino IDE\\resources\\app\\lib\\backend\\resources\\arduino-cli.exe",
+      "args": [
+        "compile",
+        "--upload",
+        "-p",
+        "${input:comPort}",
+        "--fqbn",
+        "esp32:esp32:esp32",
+        "${workspaceFolder}\\robot_arm_buttons"
+      ],
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated"
+      }
+    },
+    {
+      "label": "Nap: Che do WEB (robot_arm_web)",
+      "type": "process",
+      "command": "C:\\Users\\admin\\AppData\\Local\\Programs\\Arduino IDE\\resources\\app\\lib\\backend\\resources\\arduino-cli.exe",
+      "args": [
+        "compile",
+        "--upload",
+        "-p",
+        "${input:comPort}",
+        "--fqbn",
+        "esp32:esp32:esp32",
+        "${workspaceFolder}\\robot_arm_web"
+      ],
+      "group": "build",
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated"
+      }
+    },
+    {
+      "label": "Mo Serial Monitor (115200)",
+      "type": "process",
+      "command": "C:\\Users\\admin\\AppData\\Local\\Programs\\Arduino IDE\\resources\\app\\lib\\backend\\resources\\arduino-cli.exe",
+      "args": [
+        "monitor",
+        "-p",
+        "${input:comPort}",
+        "-c",
+        "baudrate=115200"
+      ],
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated"
+      }
+    },
+    {
+      "label": "Kiem tra cong COM dang cam",
+      "type": "process",
+      "command": "C:\\Users\\admin\\AppData\\Local\\Programs\\Arduino IDE\\resources\\app\\lib\\backend\\resources\\arduino-cli.exe",
+      "args": [
+        "board",
+        "list"
+      ],
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated"
+      }
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "lifted": true,
+  "max_object_height_m": 0.0699811577796936,
+  "final_position_m": [
+    0.10018264502286911,
+    -0.15013395249843597,
+    0.009999998845160007
+  ],
+  "placement_xy_error_m": 0.00022650049937273178,
+  "passed": true,
+  "scene_sha256": "fd50321c226ef57540f610e1b84ecb7f1dae33d0456e70f056964820be212f33"
+}

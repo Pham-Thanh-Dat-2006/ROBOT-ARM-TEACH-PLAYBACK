@@ -1,0 +1,113 @@
+{
+  "waypoints": [
+    {
+      "duration": 3,
+      "positions": {
+        "base_yaw": 0,
+        "shoulder": 0,
+        "elbow": 0,
+        "wrist_pitch": 0,
+        "wrist_roll": 0,
+        "gripper": -0.65
+      }
+    },
+    {
+      "duration": 5,
+      "positions": {
+        "base_yaw": 0.0208227933305227,
+        "shoulder": 0.3874013375101434,
+        "elbow": -0.22255049368026622,
+        "wrist_pitch": 0.737107885473488,
+        "wrist_roll": -4.567567033815364e-16,
+        "gripper": -0.65
+      }
+    },
+    {
+      "duration": 4,
+      "positions": {
+        "base_yaw": 0.020822793330522664,
+        "shoulder": 0.4429851972567971,
+        "elbow": 0.1691612416421667,
+        "wrist_pitch": 0.2898122904044018,
+        "wrist_roll": 1.1160947413879458e-16,
+        "gripper": -0.65
+      }
+    },
+    {
+      "duration": 3,
+      "positions": {
+        "base_yaw": 0.020822793330522664,
+        "shoulder": 0.4429851972567971,
+        "elbow": 0.1691612416421667,
+        "wrist_pitch": 0.2898122904044018,
+        "wrist_roll": 1.1160947413879458e-16,
+        "gripper": 0
+      }
+    },
+    {
+      "duration": 4,
+      "positions": {
+        "base_yaw": 0.02082279333052266,
+        "shoulder": 0.3874013375101447,
+        "elbow": -0.22255049368026836,
+        "wrist_pitch": 0.7371078854734892,
+        "wrist_roll": -5.751634953264967e-20,
+        "gripper": 0
+      }
+    },
+    {
+      "duration": 5,
+      "positions": {
+        "base_yaw": 0.5533268916323782,
+        "shoulder": 0.38740133750929107,
+        "elbow": -0.22255049367892246,
+        "wrist_pitch": 0.7371078854725244,
+        "wrist_roll": -5.923393246049375e-13,
+        "gripper": 0
+      }
+    },
+    {
+      "duration": 4,
+      "positions": {
+        "base_yaw": 0.5533268916323735,
+        "shoulder": 0.4429851972567962,
+        "elbow": 0.16916124164216834,
+        "wrist_pitch": 0.289812290404401,
+        "wrist_roll": 1.1138709490291583e-16,
+        "gripper": 0
+      }
+    },
+    {
+      "duration": 3,
+      "positions": {
+        "base_yaw": 0.5533268916323735,
+        "shoulder": 0.4429851972567962,
+        "elbow": 0.16916124164216834,
+        "wrist_pitch": 0.289812290404401,
+        "wrist_roll": 1.1138709490291583e-16,
+        "gripper": -0.65
+      }
+    },
+    {
+      "duration": 4,
+      "positions": {
+        "base_yaw": 0.5533268916323782,
+        "shoulder": 0.38740133750929107,
+        "elbow": -0.22255049367892246,
+        "wrist_pitch": 0.7371078854725244,
+        "wrist_roll": -5.923393246049375e-13,
+        "gripper": -0.65
+      }
+    }
+  ],
+  "pick_center_m": [
+    0.01,
+    -0.18,
+    0.016
+  ],
+  "place_center_m": [
+    0.1,
+    -0.15,
+    0.016
+  ]
+}

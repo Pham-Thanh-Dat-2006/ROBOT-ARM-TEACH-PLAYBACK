@@ -1,0 +1,7 @@
+cadquery-ocp==8.0.1.1.0
+cadquery-ocp-proxy==8.0.1.1.0
+vtk==9.7.2
+usd-core==26.11
+numpy
+scipy
+matplotlib

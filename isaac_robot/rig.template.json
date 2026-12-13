@@ -1,0 +1,16 @@
+{
+  "reviewed": false,
+  "assembly": "exports/assembly.json",
+  "up_axis": "Z",
+  "base": "base",
+  "links": [
+    {"name": "base", "bodies": [], "origin_m": null, "mass_kg": null},
+    {"name": "upper_arm", "bodies": [], "origin_m": null, "mass_kg": null}
+  ],
+  "joints": [
+    {"name": "shoulder", "type": "revolute", "parent": "base", "child": "upper_arm",
+     "pivot_m": null, "axis_world": null, "lower": null, "upper": null,
+     "stiffness": null, "damping": null, "max_force": null}
+  ],
+  "note": "Template only. Complete all links and joints from CAD. Values are m, rad, kg, N, Nm. Joint zero equals exported CAD pose. Every exported body must belong to exactly one rigid link. Gripper closed loops require an explicit physics model."
+}

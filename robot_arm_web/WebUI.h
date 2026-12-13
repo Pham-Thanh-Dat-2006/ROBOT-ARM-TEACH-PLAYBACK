@@ -6,59 +6,269 @@ const char WEB_UI[] PROGMEM = R"ROBOTHTML(
 <!doctype html>
 <html lang="vi">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Robot Arm · Teach & Playback</title>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Robot Arm · Điều khiển</title>
 <style>
-:root{color-scheme:dark;--bg:#10151b;--card:#19222b;--line:#33424e;--muted:#a7b6c5;--ink:#edf4fa;--green:#a9efbf;--blue:#acd7ff}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,sans-serif}
-main{max-width:1280px;margin:auto;padding:28px 20px 130px}header{display:flex;justify-content:space-between;gap:20px;align-items:center;margin-bottom:24px}
-h1{font-size:clamp(25px,4vw,36px);margin:4px 0}h2{font-size:19px;margin:0 0 12px}p{margin:8px 0}.eyebrow{color:var(--green);font-size:12px;letter-spacing:2px;text-transform:uppercase}
-.muted,small{color:var(--muted)}.pill{padding:7px 12px;border-radius:30px;background:#253441;white-space:nowrap}.online{background:#214232;color:var(--green)}
-.grid{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(300px,1fr);gap:18px}.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;margin-bottom:18px}
-.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.spread{justify-content:space-between}.axis{padding:16px;border:1px solid var(--line);border-radius:12px;background:#111b24;min-width:0}.axis.selected{border-color:#5a9d76;background:#15271f}
-.axis strong{font-size:16px}.axis small{display:block}.axis input[type=range]{width:100%;margin:15px 0;accent-color:var(--green)}
-button,input{font:inherit}button{border:1px solid var(--line);background:#283746;color:var(--ink);border-radius:9px;padding:10px 14px;cursor:pointer;min-height:44px}
-button.primary{background:var(--green);color:#10281a;border-color:var(--green);font-weight:700}button.blue{background:var(--blue);color:#102437;font-weight:700}
-button:disabled,input:disabled{opacity:.4;cursor:not-allowed}button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
-input[type=number]{background:#101820;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:9px;width:110px;min-height:44px}
-input[type=checkbox]{width:18px;height:18px;accent-color:var(--green)}label{display:block}.time label{flex:1;min-width:140px}.time input{display:block;width:100%;margin:6px 0 12px}
-.note{padding:12px;border-left:3px solid var(--blue);background:#172c3b;font-size:13px;margin:12px 0}.point{padding:12px 0;border-bottom:1px solid var(--line)}
-.point.active{background:#243e32;border-radius:8px;padding:12px}.empty{text-align:center;padding:25px 10px;color:var(--muted)}
-#message{margin:14px 0;color:var(--green);font-size:14px}#message.error{color:#ffb8ad}.dock{position:fixed;bottom:0;left:0;right:0;background:#10151bf5;border-top:1px solid var(--line);padding:12px 20px;display:flex;justify-content:center;align-items:center;gap:12px;z-index:5}
-.stop{background:#e85c50;border-color:#e85c50;color:#fff;font-weight:800;min-width:190px}.danger{color:#ffb8ad}.full{width:100%}.readout{font-variant-numeric:tabular-nums}
-#axes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:16px}.joint-select{display:flex;align-items:center;gap:9px;cursor:pointer}.axis small{margin-top:8px;font-size:12px}.axis .readout{color:var(--green)}.target-line{display:flex;align-items:center;gap:6px}.target-line input{width:76px;min-width:0;flex:1}.target-line button{padding:8px 11px}.axis .run-axis{width:100%;margin-top:10px;background:transparent}.target-label{font-size:12px;color:var(--muted);margin-bottom:5px}.toolbar{padding:12px;background:#101820;border-radius:10px;margin:12px 0}.toolbar button{font-size:13px;padding:8px 10px}.workflow{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 20px;color:var(--muted);font-size:13px}.workflow span{background:#1b2934;padding:5px 10px;border-radius:6px}.workflow b{color:var(--green);margin-right:4px}details{margin-top:12px}summary{cursor:pointer;color:var(--muted);font-size:13px}.hint{font-size:13px;color:var(--blue);margin:10px 0}.dock .group-run{min-width:230px}.time input{font-size:20px}.point p{font-size:13px}.point .delete{font-size:12px;padding:6px 10px}.section-lead{color:var(--muted);font-size:14px}
-.grid>div,header>div{min-width:0}
-@media(max-width:960px){.grid{grid-template-columns:minmax(0,1fr)}.time label{min-width:120px}}
-@media(max-width:540px){header{align-items:flex-start;flex-direction:column;gap:10px}#axes{grid-template-columns:1fr}.dock{padding:10px}.dock small{display:none}.dock .group-run,.dock .stop{min-width:0;flex:1;padding:10px 8px;font-size:14px}.card{padding:14px}main{padding:18px 12px 105px}.axis{padding:14px}.pill{font-size:13px}}
+:root{
+  color-scheme:dark;
+  --bg:#0d1117;--card:#161b22;--card2:#1c232d;--line:#2d3748;
+  --ink:#f0f6fc;--muted:#9aa5b1;
+  --green:#3fb950;--green-bg:#163120;--green-ink:#0b1f12;
+  --blue:#58a6ff;--blue-bg:#132840;--blue-ink:#09192b;
+  --red:#f85149;--red-bg:#3b1819;
+  --amber:#d29922;
+  --r:14px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:1180px;margin:0 auto;padding:16px 16px 110px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.brand h1{font-size:22px;font-weight:700;margin:0;letter-spacing:-.2px}
+.brand p{margin:2px 0 0;font-size:13px;color:var(--muted)}
+.badges{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;background:var(--card2);border:1px solid var(--line);font-size:13px;font-weight:600;white-space:nowrap}
+.pill.online{background:var(--green-bg);border-color:#2ea04366;color:#7ee787}
+.pill.mode-run{background:var(--blue-bg);border-color:#58a6ff66;color:#a5d6ff}
+.pill.mode-stop{background:var(--red-bg);border-color:#f8514966;color:#ffa198}
+.grid{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(300px,1fr);gap:14px;align-items:start}
+.grid>div{min-width:0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px;margin-bottom:14px}
+.card-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+h2{font-size:16px;font-weight:700;margin:0}
+p{margin:6px 0}
+.muted,small{color:var(--muted);font-size:13px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.spread{justify-content:space-between}
+
+button,input{font:inherit}
+button{
+  border:1px solid var(--line);background:var(--card2);color:var(--ink);
+  border-radius:10px;padding:9px 14px;cursor:pointer;min-height:42px;
+  font-weight:600;font-size:14px;transition:background .12s,border-color .12s,transform .06s;
+  touch-action:manipulation;
+}
+button:hover:not(:disabled){background:#26303d;border-color:#445266}
+button:active:not(:disabled){transform:scale(.98)}
+button.primary{background:var(--green);color:var(--green-ink);border-color:var(--green)}
+button.primary:hover:not(:disabled){background:#56d364}
+button.blue{background:var(--blue);color:var(--blue-ink);border-color:var(--blue)}
+button.blue:hover:not(:disabled){background:#79c0ff}
+button.danger{background:var(--red-bg);border-color:#f8514955;color:#ffa198}
+button.danger:hover:not(:disabled){background:#4f1e20}
+button.ghost{background:transparent;border-color:var(--line);color:var(--muted);font-weight:500}
+button:disabled,input:disabled{opacity:.38;cursor:not-allowed}
+button:focus-visible,input:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+
+input[type=checkbox]{width:18px;height:18px;accent-color:var(--green);cursor:pointer;flex:none}
+input[type=number]{
+  background:#0d1117;color:var(--ink);border:1px solid var(--line);
+  border-radius:8px;padding:7px 8px;min-height:40px;font-size:15px;
+  font-variant-numeric:tabular-nums;text-align:center;
+}
+
+.status-bar{display:flex;flex-direction:column;gap:10px}
+.check-box{
+  display:flex;align-items:center;gap:10px;padding:10px 12px;
+  background:var(--card2);border:1px solid var(--line);border-radius:10px;cursor:pointer;font-size:14px;
+}
+.hint{font-size:13px;color:#79c0ff;margin:4px 0 0}
+#notice{font-size:14px;color:var(--ink);margin:0}
+#message{
+  padding:10px 14px;border-radius:10px;background:var(--green-bg);
+  border:1px solid #2ea04344;color:#7ee787;font-size:13.5px;margin-bottom:14px;
+}
+#message.error{background:var(--red-bg);border-color:#f8514955;color:#ffa198}
+
+.live-banner{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:11px 14px;border-radius:11px;margin:8px 0 12px;cursor:pointer;
+  background:var(--green-bg);border:1px solid #2ea04366;
+}
+.live-banner.off{background:var(--card2);border-color:var(--line)}
+.live-banner strong{display:block;font-size:14px;color:var(--ink)}
+.live-banner span{display:block;font-size:12.5px;color:var(--muted)}
+
+.toolbar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.toolbar button{min-height:34px;padding:5px 10px;font-size:12.5px;font-weight:500}
+
+#axes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.axis{
+  padding:13px;border:1px solid var(--line);border-radius:12px;
+  background:var(--card2);min-width:0;display:flex;flex-direction:column;gap:8px;
+}
+.axis.selected{border-color:#2ea04388}
+.axis-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.joint-select{display:flex;align-items:center;gap:8px;cursor:pointer;min-width:0}
+.joint-select strong{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.axis small{display:block;font-size:11.5px;color:var(--muted);margin-top:-4px}
+.readout{
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  font-size:15px;font-weight:700;color:#7ee787;
+  background:#0d1117;border:1px solid var(--line);padding:3px 9px;border-radius:8px;
+  white-space:nowrap;font-variant-numeric:tabular-nums;
+}
+
+.axis input[type=range]{
+  -webkit-appearance:none;appearance:none;width:100%;height:10px;
+  border-radius:999px;background:#0d1117;border:1px solid var(--line);
+  margin:6px 0;outline:none;cursor:pointer;
+}
+.axis input[type=range]::-webkit-slider-thumb{
+  -webkit-appearance:none;appearance:none;width:26px;height:26px;border-radius:50%;
+  background:var(--green);border:3px solid #0d1117;box-shadow:0 0 0 1px #3fb95088;cursor:pointer;
+}
+.axis input[type=range]::-moz-range-thumb{
+  width:26px;height:26px;border-radius:50%;
+  background:var(--green);border:3px solid #0d1117;box-shadow:0 0 0 1px #3fb95088;cursor:pointer;
+}
+
+.target-line{display:grid;grid-template-columns:44px 1fr 44px auto;gap:6px;align-items:center}
+.target-line button{padding:0;min-height:40px;font-size:18px;font-weight:700}
+.target-line input{width:100%;min-width:0}
+.target-line .unit{font-size:13px;color:var(--muted);padding-left:2px;min-width:26px}
+.axis .run-axis{width:100%;min-height:34px;padding:5px 10px;font-size:12.5px;background:transparent;color:var(--muted)}
+
+.time{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px}
+.time label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
+.time input{width:100%;font-size:17px;font-weight:600}
+.full{width:100%}
+
+#points{max-height:300px;overflow-y:auto;margin:10px 0}
+.point{padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--card2);margin-bottom:8px}
+.point.active{background:var(--green-bg);border-color:var(--green)}
+.point p{margin:4px 0 2px;font-size:13px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.point .delete{min-height:30px;padding:4px 10px;font-size:12px}
+.empty{text-align:center;padding:20px 10px;color:var(--muted);font-size:13.5px}
+
+details{margin-top:8px}
+summary{cursor:pointer;color:var(--muted);font-size:13px;user-select:none}
+.note{padding:10px 12px;border-left:3px solid var(--blue);background:var(--blue-bg);border-radius:0 8px 8px 0;font-size:13px;margin:8px 0;color:#c9e1ff}
+
+.dock{
+  position:fixed;bottom:0;left:0;right:0;z-index:10;
+  background:#0d1117ee;backdrop-filter:blur(8px);
+  border-top:1px solid var(--line);padding:10px 16px;
+  display:flex;justify-content:center;align-items:center;gap:10px;
+}
+.dock .group-run{min-width:200px}
+.dock .stop{
+  background:var(--red);border-color:var(--red);color:#fff;
+  font-weight:800;font-size:15px;min-width:190px;letter-spacing:.3px;
+}
+.dock .stop:hover:not(:disabled){background:#ff6b63}
+
+@media(max-width:920px){.grid{grid-template-columns:1fr}}
+@media(max-width:560px){
+  main{padding:12px 10px 96px}
+  #axes{grid-template-columns:1fr}
+  .card{padding:13px}
+  .dock{padding:8px 10px}
+  .dock small{display:none}
+  .dock .group-run,.dock .stop{min-width:0;flex:1;padding:10px 8px;font-size:14px}
+}
 </style>
 </head>
 <body><main>
-<header><div><div class="eyebrow">Robot arm / Teach & Playback</div><h1>Điều khiển tay robot</h1><p class="muted">Chọn khớp, đặt tư thế và cho robot chuyển động cùng lúc.</p></div><span id="connection" class="pill">Đang kết nối…</span></header>
-<div class="workflow"><span><b>1</b> Bật điều khiển</span><span><b>2</b> Chọn & chỉnh khớp</span><span><b>3</b> Chạy nhóm</span><span><b>4</b> Ghi tư thế</span></div>
-<section class="card">
-<div class="row spread"><h2>Trạng thái robot</h2><span id="mode" class="pill">Chưa có dữ liệu</span></div>
-<p id="notice" aria-live="polite"></p>
-<label class="row"><input type="checkbox" id="zero"> Tôi đã đặt đế tại mốc 0 và sẵn sàng bật servo.</label>
-<div class="row" style="margin-top:12px"><button id="arm" class="primary" disabled>Bật điều khiển</button><button id="start" class="blue" disabled>Về vị trí bắt đầu</button><button id="resume" disabled>Mở khóa sau dừng</button><button id="release" class="danger" disabled>Nhả động cơ</button></div>
-<p id="controlHint" class="hint">Đặt đế tại mốc 0, đánh dấu xác nhận rồi bật điều khiển.</p>
-<details><summary>Thông tin kết nối & vị trí bắt đầu</summary><p id="hardware" class="muted">Đang kiểm tra PCA9685…</p><div class="note" id="startNote">Bật điều khiển sẽ đưa servo về góc khởi tạo; đỡ tay robot trước khi bật.</div><p class="muted">Về vị trí bắt đầu đưa đế về 0 và servo về góc khởi tạo. Không tự tìm mốc cơ khí. Các giá trị hiển thị là vị trí lệnh, không phải góc đo từ cảm biến.</p></details>
-</section>
+<header>
+  <div class="brand">
+    <h1>Robot Arm 6 trục</h1>
+    <p>Điều khiển trực tiếp &amp; Teach / Playback</p>
+  </div>
+  <div class="badges">
+    <span id="mode" class="pill">Chưa có dữ liệu</span>
+    <span id="connection" class="pill">Đang kết nối…</span>
+  </div>
+</header>
+
 <div id="message" role="status" aria-live="polite">Kết nối Wi‑Fi RobotArm-Teach và mở trang này trên một thiết bị điều khiển.</div>
-<div class="grid"><div>
-<section class="card"><div class="row spread"><h2>Chỉnh tư thế</h2><span id="selectedCount" class="pill">0 khớp được chọn</span></div><label class="row" style="margin:12px 0"><input type="checkbox" id="liveMode" checked> <b>Điều khiển trực tiếp</b>: kéo thanh trượt (hoặc bấm −/＋) là robot chạy theo ngay, không cần bấm Chạy.</label><p class="section-lead">Tắt chế độ trực tiếp nếu muốn đặt mục tiêu trước rồi tích chọn khớp và bấm <b>Chạy nhóm</b>.</p><div class="toolbar row"><button id="selectAll" disabled>Chọn cả 6</button><button id="selectServos" disabled>Chỉ 5 servo</button><button id="selectNone" disabled>Bỏ chọn</button><button id="resetTargets" disabled>Lấy vị trí hiện tại</button></div><div id="axes"></div></section>
-</div><div>
-<section class="card"><h2>Thời gian & ghi tư thế</h2><div class="row time">
-<label>Di chuyển trong (giây)<input id="moveMs" type="number" min="0.5" max="30" step="0.1" value="2" required></label>
-<label>Chờ tại điểm (giây)<input id="holdMs" type="number" min="0" max="30" step="0.1" value="0.5" required></label>
-</div><p class="section-lead">Các khớp trong nhóm cùng bắt đầu và cùng kết thúc lệnh. Thời gian có thể dài hơn để giữ giới hạn tốc độ.</p><button id="record" class="primary full" disabled>＋ Ghi tư thế hiện tại</button><small>Chạy xong rồi ghi. Lưu góc cả 6 trục, không chỉ các khớp được chọn.</small></section>
-<section class="card"><div class="row spread"><h2>Chuỗi đã dạy</h2><span id="count" class="muted">0 / 60</span></div>
-<div class="row"><button id="play" class="blue" disabled>▶ Chạy chuỗi</button><label class="row"><input id="repeat" type="checkbox"> Lặp lại</label></div>
-<div id="points"><p class="empty">Chưa có điểm. Điều khiển robot rồi ghi tư thế đầu tiên.</p></div>
-<p id="saveState" class="muted"></p><div class="row"><button id="save" disabled>Lưu bộ nhớ</button><button id="load" disabled>Nạp đã lưu</button><button id="clear" class="danger" disabled>Xóa chuỗi</button></div>
+
+<section class="card status-bar">
+  <div class="card-head" style="margin-bottom:0">
+    <h2>Trạng thái &amp; nguồn động cơ</h2>
+    <span id="hardware" class="muted">Đang kiểm tra PCA9685…</span>
+  </div>
+  <p id="notice" aria-live="polite"></p>
+  <label class="check-box"><input type="checkbox" id="zero"><span>Tôi đã đặt đế tại mốc 0 và sẵn sàng bật động cơ.</span></label>
+  <div class="row">
+    <button id="arm" class="primary" disabled>Bật điều khiển</button>
+    <button id="start" class="blue" disabled>Về vị trí bắt đầu</button>
+    <button id="resume" disabled>Mở khóa sau dừng</button>
+    <button id="release" class="danger" disabled>Nhả động cơ</button>
+  </div>
+  <p id="controlHint" class="hint">Đặt đế tại mốc 0, đánh dấu xác nhận rồi bấm Bật điều khiển.</p>
+  <details>
+    <summary>Hướng dẫn an toàn &amp; thông số</summary>
+    <div class="note" id="startNote">Bật điều khiển sẽ đưa servo về góc khởi tạo; đỡ tay robot trước khi bật.</div>
+    <p class="muted">Về vị trí bắt đầu đưa đế về 0 và 5 servo về góc khởi tạo (không tự tìm mốc cơ khí). Giữ trang mở khi chạy — mất kết nối quá 3 giây robot tự khóa.</p>
+  </details>
 </section>
-<p class="muted">Giữ trang mở khi chạy. Mất liên lạc khoảng 3 giây sẽ khóa chuyển động, giữ lệnh tư thế. Nút dừng trên web không thay thế nút ngắt điện phần cứng.</p>
-</div></div>
-</main><div class="dock"><small id="dockHint">Chọn khớp để chạy cùng nhau</small><button id="moveGroup" class="blue group-run" disabled>▶ Chạy nhóm</button><button id="stop" class="stop">■ DỪNG</button></div>
+
+<div class="grid">
+  <div>
+    <section class="card">
+      <div class="card-head">
+        <h2>Điều khiển các khớp</h2>
+        <span id="selectedCount" class="pill">0 khớp được chọn</span>
+      </div>
+      <label class="live-banner" id="liveBox">
+        <div class="row" style="gap:10px;flex-wrap:nowrap">
+          <input type="checkbox" id="liveMode" checked>
+          <div>
+            <strong>Điều khiển trực tiếp</strong>
+            <span>Kéo thanh trượt hoặc bấm − / ＋ là robot chạy theo ngay</span>
+          </div>
+        </div>
+      </label>
+      <div class="toolbar">
+        <button id="selectAll" class="ghost" disabled>Chọn cả 6</button>
+        <button id="selectServos" class="ghost" disabled>Chỉ 5 servo</button>
+        <button id="selectNone" class="ghost" disabled>Bỏ chọn</button>
+        <button id="resetTargets" class="ghost" disabled>Lấy vị trí hiện tại</button>
+      </div>
+      <div id="axes"></div>
+    </section>
+  </div>
+
+  <div>
+    <section class="card">
+      <div class="card-head">
+        <h2>Ghi tư thế (Teach)</h2>
+      </div>
+      <div class="time">
+        <label>Di chuyển (giây)<input id="moveMs" type="number" min="0.5" max="30" step="0.1" value="2" required></label>
+        <label>Chờ tại điểm (giây)<input id="holdMs" type="number" min="0" max="30" step="0.1" value="0.5" required></label>
+      </div>
+      <button id="record" class="primary full" disabled>＋ Ghi tư thế hiện tại</button>
+      <small style="display:block;margin-top:6px">Đợi robot đứng yên rồi bấm ghi. Lưu toàn bộ cả 6 trục.</small>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Chuỗi đã dạy (Playback)</h2>
+        <span id="count" class="pill">0 / 60</span>
+      </div>
+      <div class="row">
+        <button id="play" class="blue" disabled>▶ Chạy chuỗi</button>
+        <label class="row" style="cursor:pointer"><input id="repeat" type="checkbox"> Lặp lại</label>
+      </div>
+      <div id="points"><p class="empty">Chưa có điểm nào. Điều khiển robot rồi bấm Ghi tư thế.</p></div>
+      <p id="saveState" class="muted"></p>
+      <div class="row">
+        <button id="save" disabled>Lưu bộ nhớ</button>
+        <button id="load" disabled>Nạp đã lưu</button>
+        <button id="clear" class="danger" disabled>Xóa chuỗi</button>
+      </div>
+    </section>
+  </div>
+</div>
+</main>
+
+<div class="dock">
+  <small id="dockHint">Chọn khớp để chạy cùng nhau</small>
+  <button id="moveGroup" class="blue group-run" disabled>▶ Chạy nhóm</button>
+  <button id="stop" class="stop">■ DỪNG</button>
+</div>
+
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -78,7 +288,6 @@ async function request(path, data) {
   } finally { clearTimeout(timeout); }
 }
 function allowed() { return online && state && state.armed && !state.halted && !state.moving && !state.playing && !busy; }
-// Calm: robot da dung han (khong chay nhom/playback va khong con bam theo muc tieu truc tiep).
 function calm() { return allowed() && !state.following; }
 let livePending = {}, liveBusy = false;
 function liveSend(axis, value) {
@@ -87,7 +296,7 @@ function liveSend(axis, value) {
   flushLive();
 }
 async function flushLive() {
-  if (liveBusy) return;  // Mot yeu cau tai mot thoi diem; gia tri moi nhat duoc gui sau.
+  if (liveBusy) return;
   const keys = Object.keys(livePending);
   if (!keys.length || !state) return;
   const data = {mask:0, epoch:state.epoch};
@@ -114,6 +323,7 @@ function selectAxes(mode) {
 }
 function controls() {
   const idle = online && state && !state.moving && !state.playing && !state.following && !busy;
+  if ($('liveBox')) $('liveBox').classList.toggle('off', !$('liveMode').checked);
   $('arm').disabled = !idle || state.armed || !state.pca || !$('zero').checked;
   $('resume').disabled = !idle || !state.armed || !state.halted || !state.pca;
   $('start').disabled = !calm();
@@ -126,7 +336,7 @@ function controls() {
   $('repeat').disabled = !idle;
   $('moveGroup').disabled = !calm() || selectedCount()===0;
   ['selectAll','selectServos','selectNone','resetTargets','moveMs','holdMs'].forEach(id=>$(id).disabled=!calm());
-  $('controlHint').textContent = !online ? 'Đang chờ kết nối ESP32…' : !state.pca ? 'Kiểm tra nguồn và dây PCA9685 trước khi bật.' : !state.armed ? 'Đặt đế tại mốc 0, đánh dấu xác nhận rồi bật điều khiển.' : state.halted ? 'Robot đã dừng. Bấm Mở khóa sau dừng để điều khiển tiếp.' : state.moving || state.playing ? 'Robot đang chạy. Có thể bấm DỪNG bất kỳ lúc nào.' : ($('liveMode').checked ? 'Sẵn sàng: kéo thanh trượt để điều khiển robot trực tiếp.' : 'Sẵn sàng: chọn khớp, chỉnh mục tiêu rồi bấm Chạy nhóm.');
+  $('controlHint').textContent = !online ? 'Đang chờ kết nối ESP32…' : !state.pca ? 'Kiểm tra nguồn và dây PCA9685 trước khi bật.' : !state.armed ? 'Đặt đế tại mốc 0, đánh dấu xác nhận rồi bấm Bật điều khiển.' : state.halted ? 'Robot đã dừng. Bấm Mở khóa sau dừng để điều khiển tiếp.' : state.moving || state.playing ? 'Robot đang chạy. Có thể bấm DỪNG bất kỳ lúc nào.' : ($('liveMode').checked ? 'Sẵn sàng: kéo thanh trượt hoặc bấm −/＋ để điều khiển trực tiếp.' : 'Sẵn sàng: chọn khớp, chỉnh mục tiêu rồi bấm Chạy nhóm.');
   document.querySelectorAll('.axis button,.axis input').forEach(el => el.disabled = !allowed());
   document.querySelectorAll('.delete').forEach(el => el.disabled = !idle);
 }
@@ -136,9 +346,9 @@ function buildAxes(s) {
   $('axes').replaceChildren();
   list.forEach((axis,i) => {
     const row = document.createElement('div'); row.className = 'axis';
-    row.innerHTML = '<div class="row spread"><label class="joint-select"><input class="select-axis" type="checkbox" checked><strong></strong></label><span class="readout"></span></div><small></small><input type="range"><div class="target-label">Mục tiêu</div><div class="target-line"><button class="minus" type="button">−</button><input type="number" required><button class="plus" type="button">＋</button><span class="unit"></span></div><button class="run-axis" type="button">Chạy riêng khớp này</button>';
+    row.innerHTML = '<div class="axis-top"><label class="joint-select"><input class="select-axis" type="checkbox" checked><strong></strong></label><span class="readout"></span></div><small></small><input type="range"><div class="target-line"><button class="minus" type="button">−</button><input type="number" required><button class="plus" type="button">＋</button><span class="unit"></span></div><button class="run-axis" type="button">Chạy riêng khớp này</button>';
     row.querySelector('strong').textContent = axis.name;
-    row.querySelector('small').textContent = i === 0 ? 'NEMA17 · Vị trí tuyệt đối từ mốc 0' : 'Servo ' + i + ' · PCA9685 kênh ' + (axis.channel ?? i-1);
+    row.querySelector('small').textContent = i === 0 ? 'NEMA17 · Bước từ mốc 0' : 'Servo ' + i + ' · Kênh PCA9685 #' + (axis.channel ?? i-1);
     const slider = row.querySelector('[type=range]'), number = row.querySelector('[type=number]');
     const selected = row.querySelector('.select-axis');
     selected.setAttribute('aria-label','Chọn '+axis.name+' vào nhóm');
@@ -186,7 +396,6 @@ function collectGroup() {
   return data;
 }
 function syncTargets(s) {
-  // Sync only on a robot command/state transition, NOT every heartbeat: keep idle edits.
   [...$('axes').children].forEach((row,i)=>{
     const value = Math.round(i === 0 ? (s.targetBase ?? s.base) : (s.servos[i-1].target ?? s.servos[i-1].value));
     row.querySelector('[type=range]').value = value;
@@ -203,28 +412,30 @@ function render(s) {
   }
   $('connection').textContent = online ? '● Đã kết nối ESP32' : 'Mất kết nối';
   $('connection').classList.toggle('online',online);
-  $('mode').textContent = !s.armed ? 'Chưa bật' : s.halted ? 'Đã khóa sau dừng' : s.playing ? 'Playback · Điểm '+(s.playIndex+1) : s.moving ? 'Đang di chuyển' : 'Sẵn sàng';
-  $('hardware').textContent = (s.pca ? 'PCA9685: sẵn sàng' : 'PCA9685: lỗi kết nối') + (s.storage ? ' · Bộ nhớ: sẵn sàng' : ' · Bộ nhớ: lỗi');
+  $('mode').textContent = !s.armed ? 'Chưa bật' : s.halted ? 'Đã dừng' : s.playing ? 'Playback · Điểm '+(s.playIndex+1) : (s.moving || s.following) ? 'Đang chạy' : 'Sẵn sàng';
+  $('mode').classList.toggle('mode-run', Boolean(s.armed && !s.halted && (s.playing || s.moving || s.following)));
+  $('mode').classList.toggle('mode-stop', Boolean(s.halted));
+  $('hardware').textContent = (s.pca ? 'PCA9685: OK' : 'PCA9685: Lỗi') + (s.storage ? ' · NVS: OK' : ' · NVS: Lỗi');
   $('notice').textContent = s.notice;
-  $('startNote').textContent = 'Đặt đế tại mốc 0 đã đánh dấu. Bật điều khiển sẽ đưa 5 servo về '+s.servos.map(x=>x.start+'°').join(' / ')+'. Đỡ tay robot trước khi bật hoặc nhả động cơ.';
+  $('startNote').textContent = 'Đặt đế tại mốc 0. Bật điều khiển sẽ đưa 5 servo về '+s.servos.map(x=>x.start+'°').join(' / ')+'. Đỡ tay robot trước khi bật hoặc nhả động cơ.';
   [...$('axes').children].forEach((row,i)=>row.querySelector('.readout').textContent = i===0 ? s.base+' xung' : s.servos[i-1].value.toFixed(1)+'°');
   $('count').textContent = s.pointCount+' / '+s.maxPoints;
-  $('saveState').textContent = s.dirty ? 'Có thay đổi chưa lưu vào bộ nhớ.' : 'RAM không có thay đổi chưa lưu. Bấm Nạp đã lưu để lấy chuỗi sau khi bật nguồn.';
+  $('saveState').textContent = s.dirty ? 'Có thay đổi chưa lưu vào bộ nhớ.' : 'Đã đồng bộ. Bấm Nạp đã lưu để lấy chuỗi sau khi bật nguồn.';
   pointRows.forEach((row,i)=>row.classList.toggle('active',s.playing && s.playIndex===i));
   controls();
 }
 async function refreshPoints(revision) {
   const points = await request('points');
   $('points').replaceChildren(); pointRows = [];
-  if (!points.length) { const p=document.createElement('p'); p.className='empty'; p.textContent='Chưa có điểm. Điều khiển robot rồi ghi tư thế đầu tiên.'; $('points').appendChild(p); }
+  if (!points.length) { const p=document.createElement('p'); p.className='empty'; p.textContent='Chưa có điểm nào. Điều khiển robot rồi bấm Ghi tư thế.'; $('points').appendChild(p); }
   points.forEach((p,i)=>{
     const row = document.createElement('div'); row.className='point';
     const top=document.createElement('div'); top.className='row spread';
     const title=document.createElement('strong'); title.textContent='Điểm '+(i+1);
-    const remove=document.createElement('button'); remove.className='delete'; remove.textContent='Xóa'; remove.setAttribute('aria-label','Xóa điểm '+(i+1)); remove.onclick=()=>act('delete',{index:i});
+    const remove=document.createElement('button'); remove.className='delete danger'; remove.textContent='Xóa'; remove.setAttribute('aria-label','Xóa điểm '+(i+1)); remove.onclick=()=>act('delete',{index:i});
     top.append(title,remove);
-    const values=document.createElement('p'); values.textContent='Đế '+p.base+' xung · '+p.servo.map(x=>x+'°').join(' / ');
-    const timing=document.createElement('small'); timing.textContent='Di chuyển: '+(p.moveMs/1000)+' giây · Chờ: '+(p.holdMs/1000)+' giây';
+    const values=document.createElement('p'); values.textContent='Đế '+p.base+' · '+p.servo.map(x=>x+'°').join(' / ');
+    const timing=document.createElement('small'); timing.textContent='Chạy: '+(p.moveMs/1000)+'s · Chờ: '+(p.holdMs/1000)+'s';
     row.append(top,values,timing); $('points').appendChild(row); pointRows.push(row);
   });
   shownRevision=revision;
@@ -262,6 +473,7 @@ $('selectNone').onclick=()=>selectAxes('none');
 $('resetTargets').onclick=()=>{if(allowed()) syncTargets(state);};
 $('moveGroup').onclick=()=>{if(!allowed()) return; const data=collectGroup();if(data)act('move-group',data);};
 $('zero').onchange=controls;
+$('liveMode').onchange=controls;
 $('arm').onclick=()=>act('arm',{zeroConfirmed:1});
 $('start').onclick=()=>act('start');
 $('resume').onclick=()=>act('resume');
@@ -273,8 +485,7 @@ $('load').onclick=()=>{if(!state.dirty||confirm('Nạp sẽ thay danh sách chư
 $('clear').onclick=()=>{if(confirm('Xóa toàn bộ điểm trong danh sách hiện tại?'))act('clear');};
 $('stop').onclick=async()=>{
   ++commandGeneration;
-  // Never queue STOP behind an ordinary UI action.
-  if(state) {state.halted=true;state.moving=false;state.playing=false;} controls();
+  if(state) {state.halted=true;state.moving=false;state.playing=false;state.following=false;} controls();
   try {const result=await request('stop',{});message(result.message);}
   catch(e) {message('Không gửi được DỪNG. Dùng nút ngắt điện phần cứng nếu cần.',true);}
   await poll();

@@ -2,3 +2,8 @@ tests/*.exe
 .pio/
 preview/.chrome-profile/
 __pycache__/
+**/__pycache__/
+*.pyc
+.theia/
+**/.theia/
+arm_isaacsim.zip

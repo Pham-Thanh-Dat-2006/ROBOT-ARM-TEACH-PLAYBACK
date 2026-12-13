@@ -1,0 +1,9 @@
+{
+  "recordings": [
+    "pick_place.json",
+    "verification.json"
+  ],
+  "old_scene_sha256": "0bb6c030abec04422724ef14ceb26756416f793cf9d6960924074f0bfb3f35ca",
+  "new_scene_sha256": "af3c8c1e39494e78f92d0e3a30c23ec0ef9a96f3fd7b8e8998ba6aee72a8ac12",
+  "kinematic_frames_unchanged": true
+}

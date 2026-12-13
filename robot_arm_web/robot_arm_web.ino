@@ -19,7 +19,7 @@ Waypoint points[cfg::MAX_POINTS];
 uint16_t pointCount = 0, playIndex = 0;
 bool armed = false, halted = false, playing = false, waiting = false;
 bool repeatPlayback = false, pcaReady = false, storageReady = false, dirty = false;
-uint32_t lastTick = 0, lastContact = 0, waitStart = 0, revision = 0;
+uint32_t lastTick = 0, lastServoWrite = 0, lastContact = 0, waitStart = 0, revision = 0;
 uint32_t controlEpoch = 0; // Invalidate delayed commands when STOP/release occurs.
 uint32_t poseRevision = 0; // Lets every browser reset stale input targets after a command.
 uint16_t lastPWM[cfg::SERVO_COUNT];
@@ -122,6 +122,7 @@ bool writeServos() {
     }
     lastPWM[i] = ticks;
   }
+  lastServoWrite = micros();
   return true;
 }
 
@@ -146,7 +147,9 @@ void serviceMotion() {
       delayMicroseconds(5);
       digitalWrite(cfg::STEP_PIN, LOW);
     }
-    if (!writeServos()) return;
+    if ((!motion.active && !motion.live) || uint32_t(micros() - lastServoWrite) >= cfg::SERVO_UPDATE_US) {
+      if (!writeServos()) return;
+    }
     if (!motion.active && !motion.live) {
       if (playing) { waiting = true; waitStart = millis(); }
       else notice = "Đã đến vị trí lệnh.";
