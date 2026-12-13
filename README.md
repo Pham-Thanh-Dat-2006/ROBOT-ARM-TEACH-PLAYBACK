@@ -1,163 +1,174 @@
-# Robot Arm — Teach & Playback qua web
+# ArmTwin-6D — Cánh Tay Robot 6 Trục Teach & Playback & Digital Twin
 
-Firmware chính: **`robot_arm_web/robot_arm_web.ino`**. ESP32 phát Wi-Fi, điện thoại mở web để điều khiển 1 step và 5 servo, ghi tư thế và chạy lại chuỗi. Web nằm sẵn trong firmware, không cần internet, hosting hoặc nạp filesystem.
+> **Cánh tay robot để bàn 5 bậc tự do + tay kẹp (6 trục)** điều khiển bằng **ESP32**, hỗ trợ **cầm tay dạy chuyển động (Teach & Playback)**, **điều khiển trực tiếp qua Web không cần Internet**, và **đồng bộ Bản sao số (Digital Twin) hai chiều thời gian thực với NVIDIA Isaac Sim** qua giao thức MQTT.
 
-## Phần cứng đang giả định
+---
 
-- ESP32 DevKit / WROOM-32, NEMA17 + **A4988**.
-- **PCA9685 tại địa chỉ 0x40** điều khiển 5 servo. Cần xác nhận đây đúng là mạch mở rộng của bạn.
-- Tạm gán MG996R cho vai/khuỷu và MG90S cho hai trục cổ tay/kẹp. Đổi theo cơ khí thực tế.
-- Dạy bằng lệnh trên web; chưa hỗ trợ cầm tay robot để ghi góc thực.
+## 1. Giới thiệu sản phẩm
 
-## Đấu dây tín hiệu
+**ArmTwin-6D** là hệ thống cánh tay robot in 3D chi phí tối ưu, được thiết kế cho học tập, nghiên cứu điều khiển robot, tự động hóa gắp – thả và mô phỏng Digital Twin:
 
-| ESP32 | Thiết bị |
-| --- | --- |
-| GPIO22 | A4988 STEP |
-| GPIO23 | A4988 DIR |
-| GPIO27 | A4988 ENABLE, LOW để bật |
-| GPIO21 | PCA9685 SDA |
-| GPIO19 | PCA9685 SCL |
-| Không nối GPIO | PCA9685 OE (cấu hình hiện tại không dùng OE) |
-| 3V3 | PCA9685 VCC và A4988 VDD (logic) |
-| GND | GND chung của các mạch và nguồn |
+- **6 trục chuyển động hoàn chỉnh:**
+  - **Trục đế xoay (Base Yaw):** Động cơ bước NEMA17 + driver A4988 (tỉ số truyền 4.5:1) gắn cảm biến góc từ trường **AS5600 (12-bit, I²C)** đọc vị trí đa vòng chính xác.
+  - **5 khớp Servo (Vai, Khuỷu, Cổ tay gập, Cổ tay xoay, Tay kẹp):** Điều khiển qua mạch mở rộng **PCA9685 (16 kênh PWM)** kết hợp **dây phản hồi biến trở trong servo** nối về ADC của ESP32 để đọc góc thực khi cầm tay di chuyển.
+- **3 chế độ hoạt động tích hợp trong 1 firmware duy nhất (`robot_arm_all`):**
+  1. **Teach & Playback bằng 3 nút bấm vật lý (`TEACH`, `SAVE`, `REPEAT`):** Cầm trực tiếp tay robot để dạy **từng điểm (Waypoint)** hoặc **ghi quỹ đạo liên tục (Continuous Motion)**; tự động trích xuất điểm đặc trưng (Ramer–Douglas–Peucker) + nội suy **Catmull–Rom Spline** giúp phát lại êm mượt, hỗ trợ **Auto-Grip** tự kẹp chặt vật và lưu vĩnh viễn vào bộ nhớ Flash (NVS).
+  2. **Điều khiển qua Web trên điện thoại/máy tính:** Chỉ cần kết nối Wi-Fi do ESP32 phát (`RobotArm-Teach`) và mở `http://192.168.4.1`, hệ thống **tự động chuyển sang chế độ Web** (kéo thanh trượt phản hồi trực tiếp, chạy nhóm đồng bộ, ghi/phát chuỗi). Ngắt Wi-Fi sẽ tự trả về chế độ nút bấm.
+  3. **Digital Twin hai chiều trên NVIDIA Isaac Sim 6.1:** Đồng bộ góc thực tế **Real → Sim** (40 Hz qua MQTT) kèm bảng **Telemetry HUD** thời gian thực, hoặc điều khiển ngược **Sim → Real** từ thanh trượt trong Isaac Sim.
 
-**Cấu hình hiện tại:** `PCA_OE_PIN = -1`, OE không nối ESP32. STEP dùng GPIO22, DIR dùng GPIO23; GPIO18 không được firmware web sử dụng.
+---
 
-| Kênh PCA9685 | Khớp tạm gán | Góc lệnh mặc định |
-| --- | --- | --- |
-| 0 | Vai | 0–180° |
-| 1 | Khuỷu | 0–180° |
-| 2 | Cổ tay gập | 0–180° |
-| 3 | Cổ tay xoay | 0–180° |
-| 4 | Kẹp | 0–180° |
+## 2. Hình ảnh sản phẩm
 
-**OE cần ở mức LOW để xuất PWM.** Board Adafruit có kéo xuống sẵn nên OE là chân tùy chọn; module khác cần kiểm tra điện trở kéo xuống, nếu không có thì nối OE về GND. Xem [mô tả chân OE](https://learn.adafruit.com/16-channel-pwm-servo-driver/pinouts).
+### Thiết kế cơ khí (CAD) & Nguyên mẫu thực tế
 
-Không dùng OE, firmware tắt xung 5 kênh qua I²C khi nhả động cơ và tắt các kênh sau khi khởi tạo PCA9685. Nếu ESP32 reset trong khi PCA9685 vẫn có nguồn, xung cũ có thể tiếp tục cho tới khi khởi tạo xong; nếu mất I²C thì không bảo đảm lệnh nhả servo thực hiện được. Có thể bổ sung OE vào một GPIO trống sau này bằng cách đổi `PCA_OE_PIN`.
+| Thiết kế CAD lắp ráp (Cánh tay + Hộp điều khiển) | Nguyên mẫu in 3D thực tế |
+| :---: | :---: |
+| ![Mô hình CAD ArmTwin-6D](docs/images/cad_assembly.jpg) | ![Cánh tay robot thực tế](docs/images/real_hardware.jpg) |
 
-Đấu nguồn động cơ A4988, RESET/SLEEP, tụ nguồn, microstep và giới hạn dòng theo hướng dẫn của module trước khi chạy. Vị trí đế tính bằng **xung STEP**, không phải độ; mặc định chỉ cho phép −200…200 xung từ mốc 0. Đổi microstep/tỉ số truyền sẽ thay đổi góc quay tương ứng.
+### Giao diện Web điều khiển & Mô phỏng Digital Twin (NVIDIA Isaac Sim)
 
-## Nguồn servo
+| Giao diện Web điều khiển (`192.168.4.1`) | Mô phỏng Digital Twin trên NVIDIA Isaac Sim |
+| :---: | :---: |
+| ![Giao diện Web điều khiển](preview/robot_arm_web.png) | ![Mô phỏng NVIDIA Isaac Sim](docs/images/isaac_sim.jpg) |
 
-Servo dùng nguồn ngoài theo đúng thông số linh kiện, không lấy dòng động cơ từ ESP32. **VCC logic của PCA9685 khác với V+ cấp servo**. V+ trên nhiều board PCA9685 là một đường nguồn chung cho tất cả kênh.
+---
 
-Nếu dùng 6 V cho MG996R và 5 V cho MG90S: cấp dây dương của từng nhóm servo từ buck tương ứng, lấy tín hiệu từ PCA9685, nối GND chung. **Không nối chung hai đầu ra buck 5 V và 6 V vào đường V+**. Kiểm tra board thực tế và khả năng cấp dòng của buck khi các servo cùng chịu tải.
+## 3. Cấu trúc mã nguồn
 
-## Nạp chương trình
+```text
+robotarm/
+├── robot_arm_all/          # [KHUYÊN DÙNG] Firmware gộp 3-trong-1 (Nút bấm + Web + Isaac Sim MQTT)
+├── robot_arm_buttons/      # Firmware riêng cho chế độ 3 nút bấm (không Wi-Fi)
+├── robot_arm_web/          # Firmware riêng cho chế độ Web (Wi-Fi AP)
+├── robot_arm_isaac/        # Firmware riêng cho 3 nút bấm + Isaac Sim MQTT
+├── isaac_robot/            # Bộ mô phỏng NVIDIA Isaac Sim 6.1 (USD scene, teach_repeat.py, mqtt_sync.py)
+├── cad/                    # File thiết kế CAD hộp điều khiển & nắp hộp in 3D (.stl, script Fusion 360)
+├── preview/                # Bản xem trước giao diện Web chạy trực tiếp trên trình duyệt (mock API)
+├── step_test/              # Sketch test nhanh động cơ bước qua Serial
+├── servo_test/             # Sketch test nhanh 1 servo qua Serial
+├── tests/                  # Bộ unit test C++ kiểm tra nội suy quỹ đạo và logic firmware
+└── platformio.ini          # Cấu hình build/upload bằng PlatformIO (all, buttons, web, isaac)
+```
 
-1. Arduino IDE → Boards Manager → cài **esp32 by Espressif Systems**, chọn board ESP32 phù hợp, ví dụ ESP32 Dev Module cho WROOM-32.
-2. Library Manager → cài **Adafruit PWM Servo Driver Library**, chấp nhận cài **Adafruit BusIO** khi được đề nghị. Firmware web không dùng ESP32Servo.
-3. Mở `robot_arm_web/robot_arm_web.ino`; giữ `Config.h`, `Motion.h`, `Program.h`, `WebUI.h` cùng thư mục.
-4. Kiểm tra/chỉnh `Config.h` rồi Upload. Serial Monitor: **115200 baud** để xem địa chỉ IP.
-5. Kết nối điện thoại với Wi-Fi **RobotArm-Teach**, mật khẩu **robotarm123**.
-6. Chọn giữ kết nối dù Wi-Fi không có internet, mở **http://192.168.4.1**. Nếu IP khác, dùng IP in trên Serial Monitor.
+---
 
-Có thể đổi tên Wi-Fi và mật khẩu (ít nhất 8 ký tự) trong `Config.h`. Giữ web mở trên một thiết bị điều khiển khi chạy.
+## 4. Phần cứng & Sơ đồ đấu dây
 
-## Dạy và chạy lại
+### Linh kiện chính
+- Vi điều khiển **ESP32 DevKit / WROOM-32**
+- 1× Động cơ bước **NEMA17** + Driver **A4988** (Full-step: `MS1/MS2/MS3` để trống, tỉ số truyền đế **4.5:1**)
+- 1× Cảm biến góc từ trường **AS5600** (gắn trục động cơ bước, địa chỉ I²C `0x36`)
+- 1× Mạch mở rộng servo **PCA9685** (địa chỉ I²C `0x40`) + 5× Servo (MG996R cho Vai/Khuỷu, MG90S/MG996R cho Cổ tay/Kẹp, có câu dây chân giữa biến trở ra ngoài)
+- 3× Nút nhấn (`TEACH`, `SAVE`, `REPEAT`) + 3× LED báo trạng thái (nối tiếp điện trở 220–330 Ω)
+- Nguồn ngoài riêng cho động cơ bước (12 V) và servo (5–6 V dòng cao, chung GND với ESP32)
 
-1. Khi chưa bật động cơ, đặt đế tại **mốc 0 đã đánh dấu trên cơ khí**, đỡ các khớp. Đánh dấu xác nhận rồi bấm **Bật điều khiển**. Đế được đặt tọa độ 0; 5 servo nhận góc khởi tạo mặc định 90°. Servo có thể di chuyển ngay tại bước này.
-2. Tích chọn các khớp muốn điều khiển cùng lúc, chỉnh mục tiêu rồi bấm **Chạy nhóm** ở thanh cố định cuối màn hình. Dùng **Chọn cả 6**, **Chỉ 5 servo** hoặc **Bỏ chọn** để chọn nhanh. Khớp không chọn giữ nguyên vị trí. Nút **Chạy riêng khớp này** chỉ chạy một khớp, không phụ thuộc ô chọn nhóm.
-3. Thời gian di chuyển và chờ trên web tính bằng **giây** (ví dụ `2` và `0.5`). Kéo thanh trượt/nhập số/nút ± chỉ sửa mục tiêu, chưa gửi chuyển động. Nút ± đổi servo 5 độ lệnh hoặc đế 10 xung mỗi lần. Đợi robot chạy xong rồi bấm **Ghi tư thế hiện tại** để ghi toàn bộ 6 trục. Lặp lại để có các điểm gắp → nâng → thả; kẹp là servo thứ 5.
-4. Bấm **Lưu bộ nhớ** để ghi danh sách RAM vào NVS. Tối đa **60 điểm**. Chỉ thao tác lưu mới ghi flash.
-5. Bấm **Chạy chuỗi**. Chọn **Lặp lại** nếu muốn robot quay về điểm đầu sau điểm cuối và chạy tiếp. Robot đi từ vị trí hiện tại đến điểm đầu trước.
-6. **DỪNG** hủy chuyển động và playback, giữ lệnh vị trí/lực động cơ. **Mở khóa sau dừng** cho phép nhận lệnh mới; không tiếp tục đoạn đang dang dở. Chạy chuỗi lại sẽ bắt đầu từ điểm đầu.
-7. **Nhả động cơ** tắt ENABLE của step và tắt xung servo qua I²C, có thể làm tay robot mất lực giữ. Sau đó cần đặt lại mốc đế và bật điều khiển lại. Nếu I²C lỗi, web báo chưa xác nhận tắt xung servo.
+### Bảng nối chân ESP32
 
-**Về vị trí bắt đầu:** khi đã bật điều khiển và robot đang đứng yên, bấm nút này để chạy êm từ vị trí lệnh hiện tại về đế 0 và `START_DEG` (mặc định 90° cho cả 5 servo). Nút này không đặt lại bộ đếm step tại chỗ và không tự tìm home. Khi đang khóa sau dừng, phải mở khóa trước. Thời gian về tối thiểu 4 giây, có thể dài hơn theo giới hạn tốc độ/gia tốc.
+| Nhóm | Chân ESP32 | Kết nối tới | Ghi chú |
+| :--- | :--- | :--- | :--- |
+| **Stepper (A4988)** | `GPIO22` / `GPIO23` / `GPIO27` | `STEP` / `DIR` / `ENABLE` | `ENABLE = LOW` để cấp lực |
+| **Bus I²C chung** | `GPIO21` (`SDA`) / `GPIO19` (`SCL`) | **PCA9685** (`0x40`) & **AS5600** (`0x36`) | Dùng chung 2 dây I²C, cấp nguồn `3V3` & `GND` |
+| **Biến trở 5 servo (ADC1)** | `D34`, `D35`, `D32`, `D33`, `VP (36)` | Vai, Khuỷu, Cổ tay gập, Cổ tay xoay, Kẹp | Điện áp phản hồi 0.6 V – 3.1 V (an toàn cho ADC 3.3 V) |
+| **3 nút bấm** | `GPIO13` / `GPIO14` / `GPIO25` | `TEACH` / `SAVE` / `REPEAT` | Nối nút về `GND` (dùng `INPUT_PULLUP`) |
+| **LED báo trạng thái** | `GPIO26` / `GPIO18` / `GPIO4` | LED `TEACH` / `SAVE` / `REPEAT` | Nối qua điện trở 220–330 Ω về `GND` |
+| **LED mạng (Onboard)** | `GPIO2` | LED xanh có sẵn trên ESP32 | Nháy chậm: tìm Wi-Fi · Nháy nhanh: tìm MQTT · Sáng đứng: đã kết nối |
 
-Các thanh trượt và ô nhập là **mục tiêu**, tự đồng bộ khi bật điều khiển, về vị trí bắt đầu, playback hoặc dừng. Số bên cạnh tên khớp là **vị trí lệnh hiện tại**. Khi robot đứng yên, cập nhật trạng thái không ghi đè giá trị bạn đang nhập dở.
+**Thứ tự kênh trên PCA9685:** `CH0`: Vai · `CH1`: Khuỷu · `CH2`: Cổ tay gập · `CH3`: Cổ tay xoay · `CH4`: Kẹp.
 
-**Chạy nhóm** gửi một yêu cầu chung, dùng cùng đường nội suy cho các trục đã chọn. Các trục cùng bắt đầu/kết thúc lệnh; đây không phải xác nhận chúng đến đích vật lý cùng lúc vì không có cảm biến phản hồi. Firmware kiểm tra toàn bộ mục tiêu trước khi chạy: chỉ một giá trị sai/thiếu cũng từ chối cả nhóm. Nút **DỪNG** hủy chuyển động của cả nhóm và giữ lệnh vị trí. **Lấy vị trí hiện tại** bỏ các giá trị mục tiêu đang chỉnh, không làm robot chuyển động.
+---
 
-Ví dụ: chọn **Vai** và **Khuỷu**, đặt 105° và 75°, nhập thời gian 3 giây rồi bấm **Chạy nhóm (2)**. Đế, cổ tay và kẹp giữ nguyên. Sau khi xong, bấm **Ghi tư thế hiện tại** nếu muốn đưa tư thế này vào playback.
+## 5. Hướng dẫn tải code & cài đặt
 
-Giao diện dùng thẻ khớp, trạng thái có hướng dẫn bước tiếp theo, bố cục một cột trên điện thoại và nút Chạy nhóm/Dừng luôn ở cuối màn hình. Sau khi nạp bản mới, tải lại trang web để nhận giao diện mới. Ảnh tĩnh tham khảo: `preview/robot_arm_web.png`.
+### Bước 1: Tải mã nguồn về máy
+```bash
+git clone https://github.com/nguyendinhkhanhduy/robotarm.git
+cd robotarm
+```
+*(Hoặc nhấn nút **Code → Download ZIP** trên GitHub rồi giải nén.)*
 
-Sau khi mất nguồn: chuỗi đã lưu vẫn còn, nhưng robot **không tự chạy và không tự lấy lại tọa độ cơ khí**. Đặt lại mốc đế, bật điều khiển, bấm **Nạp đã lưu**, rồi chạy. Nạp chỉ thay danh sách RAM, không điều khiển động cơ. Xóa danh sách chỉ xóa RAM; bấm Lưu bộ nhớ để ghi đè bản lưu.
+### Bước 2: Cài đặt môi trường & nạp Firmware cho ESP32
 
-## Giới hạn và hiệu chỉnh
+#### Cách A: Dùng Arduino IDE (Khuyên dùng)
+1. Mở **Arduino IDE** → **Boards Manager** → cài gói **`esp32` by Espressif Systems** → chọn board **ESP32 Dev Module**.
+2. Vào **Library Manager** → cài 2 thư viện:
+   - **`Adafruit PWM Servo Driver Library`** (chọn cài kèm `Adafruit BusIO`)
+   - **`PubSubClient`** (by Nick O'Leary)
+3. Mở file **`robot_arm_all/robot_arm_all.ino`** (giữ nguyên các file `Config.h`, `Motion.h`, `Program.h`, `WebUI.h` nằm cùng thư mục).
+4. Mở tab **`Config.h`** và sửa thông tin Wi-Fi nhà/4G để đồng bộ Isaac Sim (nếu dùng):
+   ```cpp
+   constexpr char WIFI_SSID[] = "TEN_WIFI_CUA_BAN";
+   constexpr char WIFI_PASS[] = "MAT_KHAU_WIFI"; // Để "" nếu Wi-Fi không có mật khẩu
+   constexpr char MQTT_ROOM[] = "duy_robotarm_01"; // Đặt trùng với isaac_robot/mqtt_sync.py
+   ```
+5. Nhấn **Upload** để nạp vào ESP32. Mở **Serial Monitor (115200 baud)** để xem trạng thái khởi động và IP.
 
-- Đây là bản điều khiển vòng hở: góc servo là góc lệnh; tọa độ step là số xung đã phát. Mất bước, trượt cơ khí hoặc di chuyển bằng tay có thể làm sai vị trí. Chưa có công tắc home/limit, encoder hoặc phản hồi lực.
-- Mốc 0 phải cùng một vị trí vật lý trong mỗi phiên để chuỗi đã lưu có ý nghĩa. Muốn tự tìm mốc khi bật nguồn cần bổ sung cảm biến home.
-- Chuyển động dùng đường cong S bậc 5 chung cho 6 trục, vận tốc và gia tốc về 0 ở đầu/cuối đoạn. Đế giới hạn 200 xung/s và 200 xung/s². Servo giới hạn 25 độ lệnh/s, 50 độ lệnh/s² và 180 µs/s tốc độ đổi xung; với dải xung hiện tại, giới hạn hiệu dụng là 18 độ lệnh/s. Nếu thời gian yêu cầu quá ngắn, chương trình tự kéo dài. Hiệu chỉnh theo tải thực tế.
-- Xung servo vẫn ở 50 Hz. Các cạnh lên được phân bố trong một chu kỳ thay vì phát đồng thời cả 5 kênh; cách này không bảo đảm loại bỏ giật hoặc thay thế nguồn đủ dòng.
-- Vòng lặp web/I2C có thể làm thời gian thực dài hơn thời gian đặt. Không phát dồn xung bù sau khi web chậm. Đây không phải bộ điều khiển thời gian thực cứng.
-- Khi trang ngừng gửi trạng thái khoảng 3 giây, firmware khóa chuyển động và giữ tư thế lệnh. Mở lại trang không tự tiếp tục; cần bấm mở khóa. Trình duyệt ở nền/khóa màn hình có thể gây dừng này. Web DỪNG phụ thuộc mạng, không thay nút ngắt nguồn vật lý.
-- Cả 5 servo, kể cả kẹp, cho phép **0–180 độ lệnh**, tương ứng **600–2400 µs**. Đây là toàn dải phần mềm, không bảo đảm cơ khí/servo thực quay đủ 180°. Chỉnh riêng `MIN_DEG`, `MAX_DEG`, `START_DEG`, `MIN_US`, `MAX_US` và `REVERSE_SERVO` nếu một khớp chạm cữ. Thử từng khớp không tải từ 90° ra ngoài trước khi chạy nhóm hoặc playback ở hai đầu.
-- Dải cũ 1000–2000 µs kết hợp giới hạn 30–150° chỉ cho ra khoảng 1167–1833 µs, nên hành trình có thể nhỏ. Dải mới tăng hành trình dự kiến; thử không tải từng khớp từ 90°, tăng/giảm từng 5–10°. Nếu chạm cữ, kêu gằn hoặc không quay thêm, dừng và thu hẹp giới hạn khớp/dải xung đó. Không ép servo phải đủ 180°.
-- Đã tăng `CALIBRATION_VERSION` lên **2** vì đổi ánh xạ xung. Chuỗi lưu bằng bản cũ bị từ chối; cần **dạy lại và lưu lại** để tránh phát lại ở góc cơ khí khác.
-- Việc mở giới hạn từ 30–150° (kẹp 40–110°) sang 0–180° không đổi ánh xạ xung, nên chuỗi đã lưu ở phiên bản hiệu chỉnh 2 vẫn nạp được. Web lấy giới hạn từ ESP32: nạp lại firmware rồi tải lại trang để thanh trượt cập nhật.
-- Khi đổi hiệu chỉnh, kênh, microstep hoặc tỉ số truyền, **tăng `CALIBRATION_VERSION`** và dạy lại chuỗi. Bộ nạp từ chối dữ liệu sai phiên bản, sai checksum, quá số điểm hoặc ngoài giới hạn.
-- Nếu lỗi PCA9685/I2C, firmware dừng và báo lỗi. PCA có thể tiếp tục phát PWM cuối cùng; cần kiểm tra dây và khởi động lại trước khi chạy tiếp.
+#### Cách B: Dùng PlatformIO
+```bash
+pio run -e all -t upload
+pio device monitor -b 115200
+```
+*(Có thể thay `-e all` bằng `-e buttons`, `-e web`, hoặc `-e isaac` nếu muốn nạp bản riêng lẻ.)*
 
-## Khi servo vẫn giật hoặc yếu
+### Bước 3: Cài đặt phần mô phỏng NVIDIA Isaac Sim (Tùy chọn)
+Trên máy Linux đã cài **NVIDIA Isaac Sim 6.1**:
+1. Cài thư viện `paho-mqtt` vào môi trường Python của Isaac Sim:
+   ```bash
+   /home/<user>/isaacsim/isaac-sim-standalone-6.1.0-linux-x86_64/python.sh -m pip install paho-mqtt
+   ```
+2. Kiểm tra tên phòng `DEFAULT_ROOM` trong `isaac_robot/mqtt_sync.py` khớp với `MQTT_ROOM` trong `Config.h`.
+3. Chạy mô phỏng (nhớ thoát môi trường conda nếu đang bật):
+   ```bash
+   conda deactivate
+   cd isaac_robot
+   bash run_isaac.sh
+   ```
 
-Nguồn người dùng báo là **5,75 V / 15 A**. Đây là thông số danh định, chưa chứng minh điện áp tại servo ổn định khi tải thay đổi. Code không tăng được mô-men cực đại của động cơ.
+---
 
-- Đo ngay dây nguồn tại giắc servo khi nâng tải, kiểm tra sụt áp qua dây/đầu nối và bộ hạ áp. Đảm bảo GND chung giữa ESP32, PCA9685 và nguồn servo.
-- So sánh một servo khi tháo tải với lúc đã lắp cơ cấu. Chạy êm không tải nhưng yếu khi nâng thường cần kiểm tra tải, cánh tay đòn, ma sát hoặc tỷ số truyền.
-- Sau khi bật điều khiển lần đầu hoặc sau nhả động cơ, không có cảm biến để biết góc thực. Lệnh đầu tiên về 90° vẫn có thể tạo cú giật; nút **Về vị trí bắt đầu** mới dùng nội suy từ vị trí đang được điều khiển. Đỡ tay robot khi bật.
-- Hiệu chỉnh riêng từng servo theo [hướng dẫn Adafruit](https://learn.adafruit.com/16-channel-pwm-servo-driver/using-the-adafruit-library). Không tăng điện áp chỉ để bù lực yếu khi chưa xác định nguyên nhân và thông số servo thực tế.
+## 6. Hướng dẫn sử dụng
 
-## Các sketch test riêng
+### Chế độ 1: Dạy & Phát lại bằng 3 nút bấm (Mặc định khi không bắt Wi-Fi ESP32)
+1. **Vào chế độ dạy (`TEACH`):** Nhấn nút `TEACH` để nhả lực động cơ (LED `TEACH` sáng) — lúc này bạn có thể cầm tay robot di chuyển tự do.
+2. **Ghi chuyển động (`SAVE`):**
+   - **Ghi từng điểm (Waypoint):** Đưa tay tới vị trí mong muốn → nhấn nhả `SAVE` (tối đa 60 điểm). Giữ `SAVE` lúc đang đứng yên hoặc hoàn tất sẽ tự lưu vào bộ nhớ Flash (NVS).
+   - **Ghi quỹ đạo liên tục (Continuous):** Giữ nút `SAVE` và di chuyển tay robot liên tục theo đường mong muốn → thả nút để hệ thống tự lọc mượt bằng **Catmull–Rom Spline** và lưu vào NVS.
+3. **Phát lại (`REPEAT`):**
+   - Nhấn `REPEAT` để chạy 1 chu kỳ (hoặc giữ để lặp lại liên tục).
+   - Nhấn `TEACH` hoặc `REPEAT` lần nữa để dừng an toàn.
+4. **Lệnh hiệu chỉnh nhanh qua Serial Monitor (115200 baud):**
+   - `zero`: Đặt lại mốc 0 cho cảm biến góc đế AS5600.
+   - `cal` / `clearcal`: Hiệu chỉnh lại dải điện áp biến trở servo hoặc về mặc định.
 
-- `step_test/step_test.ino`: test STEP/DIR bằng Serial, STEP GPIO22 / DIR GPIO23 / ENABLE GPIO27. Lệnh `m 20`, `m -20`, `x`.
-- `servo_test/servo_test.ino`: test **một servo trực tiếp GPIO18**, dùng thư viện ESP32Servo; không đi qua PCA9685. Lệnh `s 90`, `x`.
-- Cả hai dùng 115200 baud, Newline. Mỗi lần nạp sketch sẽ thay firmware hiện có.
+### Chế độ 2: Điều khiển trực tiếp qua Web trên điện thoại / máy tính
+1. Trên điện thoại, bắt Wi-Fi **`RobotArm-Teach`** (mật khẩu: **`robotarm123`**). Chọn *Giữ kết nối Wi-Fi dù không có Internet*.
+2. Mở trình duyệt và truy cập **`http://192.168.4.1`** → ESP32 tự động chuyển sang chế độ Web.
+3. Nhấn **Bật điều khiển**, sau đó:
+   - Kéo thanh trượt các khớp để **điều khiển trực tiếp** theo thời gian thực (hoặc tắt *Điều khiển trực tiếp* để chọn nhiều khớp rồi bấm **Chạy nhóm**).
+   - Bấm **Ghi tư thế hiện tại** → **Lưu bộ nhớ** → **Chạy chuỗi** để phát lại.
+   - Bấm **DỪNG** bất kỳ lúc nào để dừng khẩn cấp, hoặc **Nhả động cơ** khi xong việc.
+4. Khi ngắt kết nối Wi-Fi `RobotArm-Teach` trên điện thoại (~2 giây), robot tự trả quyền điều khiển về lại 3 nút bấm.
 
-## Kiểm tra trên máy tính
+### Chế độ 3: Đồng bộ Digital Twin với NVIDIA Isaac Sim
+1. Đảm bảo LED xanh onboard (`GPIO2`) trên ESP32 **sáng đứng** (đã kết nối Wi-Fi & MQTT Broker `broker.emqx.io`).
+2. Trên cửa sổ điều khiển của Isaac Sim:
+   - Bấm **`Real -> Sim`**: Cánh tay ảo trong Isaac Sim di chuyển đồng thời theo cánh tay thật (khi cầm tay dạy, khi bấm `REPEAT`, hoặc khi kéo trên Web). Cửa sổ **Digital Twin Telemetry** hiển thị góc từng khớp, trạng thái kết nối và tốc độ gói tin.
+   - Bấm **`Sim -> Real`**: Kéo thanh trượt trong Isaac Sim để điều khiển cánh tay thật ngoài đời.
+   - Bấm **`MQTT: OFF`**: Ngắt đồng bộ.
 
+---
+
+## 7. Kiểm thử trên máy tính & Lưu ý an toàn
+
+### Chạy Unit Test C++ cho bộ nội suy quỹ đạo
 ```powershell
 g++ -std=c++11 -Wall -Wextra -Werror tests/motion_test.cpp -o tests/motion_test.exe
 .\tests\motion_test.exe
 g++ -std=c++11 -Wall -Wextra -Werror -I tests/fakes tests/firmware_test.cpp -o tests/firmware_test.exe
 .\tests\firmware_test.exe
-node tests/web_ui_test.cjs
 ```
 
-Test phần planner C++: giới hạn góc/xung, tối đa một xung mỗi tick, tốc độ/gia tốc/tốc độ đổi xung servo, đi đúng điểm cuối, dừng/khởi động lại; kiểm tra dữ liệu lưu, checksum và phiên bản hiệu chỉnh.
-
-Test firmware dùng API phần cứng giả lập trong `tests/fakes`, chạy trực tiếp các handler của sketch: bật/ngắt ngõ ra, từ chối dữ liệu sai, ghi điểm, lưu/nạp, playback/lặp, dừng, từ chối lệnh cũ sau dừng, mất liên lạc, lỗi I2C, xung lệch pha, di chuyển về vị trí bắt đầu và chạy nhóm (kiểm tra đồng thời, giữ khớp không chọn, từ chối cả nhóm khi dữ liệu sai, ghi và dừng nhóm). Không đưa thư mục `tests/fakes` vào thư viện Arduino.
-
-Test JavaScript dùng Node.js với DOM giả lập để kiểm tra reset thanh trượt/ô nhập khi bật, về điểm đầu và dừng, giữ giá trị đang nhập khi đứng yên, chọn khớp chạy nhóm, chuyển giây sang ms và khóa nút khi robot đang chạy/dừng.
-
-Các test C++ và JavaScript trên máy tính đã đạt; đã kiểm tra bố cục trang tĩnh bằng Chrome ở kích thước máy tính và màn hình hẹp. **Bản điều khiển nhóm chưa biên dịch bằng toolchain ESP32 và chưa thử trên robot.** API giả lập và ảnh tĩnh không kiểm chứng được tương thích thư viện, mạng thực, điện, timing thực hay khả năng chịu tải của cơ khí.
-
-Tài liệu API: [Wi-Fi ESP32](https://docs.espressif.com/projects/arduino-esp32/en/latest/api/wifi.html), [Preferences/NVS](https://docs.espressif.com/projects/arduino-esp32/en/latest/api/preferences.html), [Adafruit PCA9685](https://github.com/adafruit/Adafruit-PWM-Servo-Driver-Library).
-
-
-## Bản nút bấm + biến trở (Teach bằng tay): `robot_arm_buttons/`
-
-Không dùng Wi-Fi/web. Cầm tay các khớp, firmware đọc góc từ **6 biến trở 1 vòng (~270°)** gắn trực tiếp trục từng khớp (tỉ số 1:1). **Chưa biên dịch bằng toolchain ESP32 và chưa thử trên robot** (mới kiểm tra cú pháp bằng g++ với stub).
-
-**Chân (ADC1 only):** biến trở đế=GPIO36, vai=39, khuỷu=34, cổ tay gập=35, cổ tay xoay=32, kẹp=33. Cấp biến trở **3V3/GND**, tụ 0,1 µF ở mỗi chân ADC. Nút nối GPIO→nút→GND: TEACH=13, LƯU=14, PLAY=25, DỪNG=26. LED GPIO2. Các chân STEP/DIR/ENABLE/I²C giữ như bản web. Đổi trong `Config.h`.
-
-**Quy trình**
-1. Bật công tắc nguồn. Robot ở trạng thái nhả lực (LED nháy nhanh = chưa đặt tư thế bắt đầu).
-2. **Tự tay đặt robot vào tư thế bắt đầu** (mọi servo ≈ `START_DEG`, mặc định 90°; đế = mốc 0) rồi bấm **TEACH** → firmware lấy giá trị biến trở lúc đó làm gốc (LED sáng liên tục). Giữ TEACH >1,5 s để đặt lại gốc.
-3. Dùng tay đưa các khớp tới vị trí, bấm **LƯU** để ghi một điểm (tối đa 60). Giữ **LƯU** >1,5 s để ghi vào bộ nhớ. Điểm đã lưu tự nạp khi bật nguồn.
-4. **PLAY**: chạy chuỗi một lần. Giữ PLAY >1,5 s: chạy lặp. Robot đi từ vị trí tay đang đặt tới điểm đầu trong 3 s rồi chạy tiếp.
-5. **DỪNG**: dừng nhưng giữ lực. Bấm DỪNG hoặc TEACH lần nữa để nhả lực về TEACH. PLAY khi đang dừng sẽ chạy lại từ điểm đầu. Giữ DỪNG >1,5 s ở TEACH: xóa danh sách RAM.
-
-Serial 115200 in giá trị ADC thô (chưa đặt gốc) hoặc tư thế hiện tại để kiểm tra chiều biến trở: nếu góc đọc ngược chiều servo, đặt `POT_REVERSE` của khớp đó là `true`.
-
-**Lưu ý an toàn**
-- Khi nhả lực servo, khớp chịu tải sẽ **rơi theo trọng lực**; đỡ tay robot. Khi PLAY, servo nhận đúng góc đọc từ biến trở nên không giật, miễn biến trở khớp với cơ khí.
-- Firmware từ chối ghi/chạy nếu biến trở ngắt dây (ADC sát 0/4095) hoặc góc vượt giới hạn.
-- Điểm lưu tính theo độ so với tư thế bắt đầu: mỗi lần bật nguồn phải đặt cùng một tư thế bắt đầu vật lý. Đổi biến trở/microstep/tỉ số truyền thì tăng `CALIBRATION_VERSION` và dạy lại.
-- Giữ giới hạn đế ±200 xung cho lần thử đầu; `BASE_PULSES_PER_DEG` giả định 200 bước × 16 microstep. Thử không tải trước.
-- Biến trở kém chính xác (vài độ). Góc servo đo từ biến trở là góc khớp, còn lệnh servo là góc logic 0–180 → thử và hiệu chỉnh `MIN_US/MAX_US` nếu khớp không đến đúng chỗ.
-
-
-
-## Điều khiển trực tiếp trên web (bản `robot_arm_web`)
-
-Trong mục **Chỉnh tư thế** có ô **Điều khiển trực tiếp** (mặc định bật). Sau khi bấm **Bật điều khiển**, kéo thanh trượt hoặc bấm −/＋ thì robot chạy theo ngay, không cần bấm Chạy. Có thể kéo nhiều khớp liên tục.
-
-- Robot bám mục tiêu mượt, có giới hạn tốc độ/gia tốc như mọi chuyển động (`SERVO_MAX_DPS`, `BASE_MAX_PPS`...), đổi mục tiêu giữa chừng không bị khựng. Ô nhập số có hiệu lực khi bạn nhập xong (Enter hoặc rời ô).
-- Muốn đặt mục tiêu trước rồi chạy cùng lúc, tắt ô này và dùng **Chạy nhóm** như cũ.
-- **Ghi tư thế**, **Chạy chuỗi**, **Về vị trí bắt đầu** chỉ dùng được khi robot đã đứng yên tại mục tiêu.
-- **DỪNG** huỷ ngay chuyển động trực tiếp và giữ tư thế. API: `POST /api/live` với `mask`, `a0..a5`, `epoch`.
-- Test C++ (`tests/firmware_test.cpp`) đã đạt; chưa thử trên robot thật, và `tests/web_ui_test.cjs` chưa chạy lại vì máy chưa cài Node.js.
+### Lưu ý an toàn khi vận hành
+- **Không lấy nguồn động cơ từ chân 5V/3V3 của ESP32:** Luôn cấp nguồn ngoài riêng cho servo và A4988, nối chung dây `GND`.
+- **Đỡ tay robot khi nhả lực:** Khi bấm `TEACH` hoặc `Nhả động cơ`, các khớp chịu tải nặng sẽ hạ xuống theo trọng lực.
+- **Thử không tải trước khi chạy nhanh:** Nếu đổi cơ khí, microstep hoặc tỉ số truyền, cần cập nhật lại trong `Config.h` và dạy lại quỹ đạo.
