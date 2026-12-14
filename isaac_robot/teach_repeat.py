@@ -311,12 +311,15 @@ def main():
 
         # ---- Cua so Digital Twin Telemetry (hien thong so Real vs Sim thoi gian thuc) ----
         tele_labels = {}
-        tele_window = ui.Window('Digital Twin Telemetry', width=470, height=520)
+        tele_window = ui.Window('Digital Twin Telemetry', width=480, height=575)
         with tele_window.frame:
             with ui.VStack(spacing=6, style={'margin': 8}):
                 ui.Label('DIGITAL TWIN · LIVE TELEMETRY', style={'font_size': 16, 'color': 0xFF7EE787})
                 tele_labels['conn'] = ui.Label('MQTT: OFF | Broker: broker.emqx.io', style={'color': 0xFFFFA198})
                 tele_labels['rate'] = ui.Label('RX: 0.0 Hz | Age: -- ms | Pkts RX: 0 / TX: 0', style={'color': 0xFFA5D6FF})
+                ui.Separator(height=6)
+                ui.Label('REAL ROBOT STATUS', style={'font_size': 13, 'color': 0xFF79C0FF})
+                tele_labels['robot_mode'] = ui.Label('Robot Mode: WAITING FOR ESP32...', style={'font_size': 14, 'color': 0xFF9AA5B1})
                 ui.Separator(height=6)
                 ui.Label('JOINT TRACKING (REAL vs ISAAC SIM)', style={'font_size': 13, 'color': 0xFF79C0FF})
                 with ui.HStack(height=20):
@@ -365,6 +368,31 @@ def main():
 
             age_str = f"{st['age_ms']:.0f} ms" if st['age_ms'] >= 0 else '-- ms'
             tele_labels['rate'].text = f"RX: {st['rx_hz']:.1f} Hz | Age: {age_str} | RX: {st['rx_count']} / TX: {st['tx_count']}"
+
+            if state['mqtt_mode'] == 'sim_to_real':
+                tele_labels['robot_mode'].text = 'Robot Mode: SIM -> REAL (Controlled by Isaac Sim)'
+                tele_labels['robot_mode'].style = {'font_size': 14, 'color': 0xFF79C0FF}
+            else:
+                rmode = st.get('robot_mode', 'OFFLINE')
+                mode_ui = {
+                    'TEACH':              ('TEACH (Free-hand Teaching)',          0xFFFFD580),
+                    'RECORDING':          ('RECORDING ● (Continuous Motion)',     0xFFFF7B72),
+                    'REPEAT_PTS':         ('REPEAT ▶ (Playing Waypoints)',        0xFF7EE787),
+                    'REPEAT_LOOP':        ('REPEAT LOOP ↻ (Waypoints)',           0xFF7EE787),
+                    'REPEAT_SPLINE':      ('REPEAT ▶ (Playing Smooth Spline)',    0xFF7EE787),
+                    'REPEAT_SPLINE_LOOP': ('REPEAT LOOP ↻ (Smooth Spline)',       0xFF7EE787),
+                    'HOLD':               ('HOLD (Position Locked)',              0xFFA5D6FF),
+                    'WEB_LIVE':           ('WEB CONTROL · LIVE (192.168.4.1)',    0xFFD2A8FF),
+                    'WEB_REPEAT':         ('WEB CONTROL · REPEAT (192.168.4.1)',  0xFFD2A8FF),
+                    'WEB_READY':          ('WEB CONTROL · READY (192.168.4.1)',   0xFFD2A8FF),
+                    'WEB_IDLE':           ('WEB CONTROL · IDLE (Motors Off)',     0xFF9AA5B1),
+                    'WEB_STOP':           ('WEB CONTROL · E-STOP',                0xFFFF7B72),
+                    'UNKNOWN':            ('ONLINE (Old FW - no mode tag)',       0xFFA5D6FF),
+                    'OFFLINE':            ('OFFLINE / WAITING FOR ESP32...',      0xFFFFA198),
+                }
+                label_txt, label_col = mode_ui.get(rmode, (rmode, 0xFFCCCCCC))
+                tele_labels['robot_mode'].text = f'Robot Mode: {label_txt}'
+                tele_labels['robot_mode'].style = {'font_size': 14, 'color': label_col}
 
             q_now = robot.get_dof_positions().numpy()[0].astype(float)
             q_prev = tele_state['prev_q'] if tele_state['prev_q'] is not None else q_now

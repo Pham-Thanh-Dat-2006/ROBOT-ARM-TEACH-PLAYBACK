@@ -72,6 +72,7 @@ class IsaacMqttBridge:
         self._lock = threading.Lock()
         self._latest_sim = None  # dict: joint_name -> rad
         self._latest_raw = None  # tuple: (base_pulses, s0, s1, s2, s3, s4)
+        self._robot_mode = 'UNKNOWN'  # TEACH, RECORDING, REPEAT_*, HOLD, WEB_*
         self._last_rx = 0.0
         self._last_tx = 0.0
         self._rx_count = 0
@@ -133,10 +134,11 @@ class IsaacMqttBridge:
             return
         try:
             parts = msg.payload.decode('utf-8').strip().split(',')
-            if len(parts) != 6:
+            if len(parts) < 6:
                 return
             base_pulses = float(parts[0])
-            s0, s1, s2, s3, s4 = [float(x) for x in parts[1:]]
+            s0, s1, s2, s3, s4 = [float(x) for x in parts[1:6]]
+            robot_mode = parts[6].strip().upper() if len(parts) >= 7 and parts[6].strip() else 'UNKNOWN'
 
             t_grip = (s4 - GRIPPER_REAL_OPEN_DEG) / (GRIPPER_REAL_CLOSED_DEG - GRIPPER_REAL_OPEN_DEG)
             t_grip = max(0.0, min(1.0, t_grip))
@@ -159,6 +161,7 @@ class IsaacMqttBridge:
                         self._rx_hz = inst_hz if self._rx_hz == 0.0 else (0.8 * self._rx_hz + 0.2 * inst_hz)
                 self._latest_sim = sim_map
                 self._latest_raw = (base_pulses, s0, s1, s2, s3, s4)
+                self._robot_mode = robot_mode
                 self._last_rx = now_m
                 self._rx_count += 1
         except Exception:
@@ -184,6 +187,7 @@ class IsaacMqttBridge:
                 'rx_hz': hz,
                 'age_ms': age_ms,
                 'raw': self._latest_raw,
+                'robot_mode': self._robot_mode if (0.0 <= age_ms < 1500.0) else 'OFFLINE',
                 'sim_targets': dict(self._latest_sim) if self._latest_sim is not None else None,
             }
 

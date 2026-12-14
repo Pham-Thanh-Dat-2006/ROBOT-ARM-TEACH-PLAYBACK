@@ -772,6 +772,21 @@ void ensureMqtt() {
     mqtt.subscribe(topicCmd);
   }
 }
+const char *currentRobotStateTag() {
+  if (webOwner) {
+    if (halted) return "WEB_STOP";
+    if (!armed) return "WEB_IDLE";
+    if (playing) return "WEB_REPEAT";
+    if (motion.live || motion.active) return "WEB_LIVE";
+    return "WEB_READY";
+  }
+  if (simFollowMode) return "SIM_TO_REAL";
+  if (streamRecording) return "RECORDING";
+  if (mode == TEACH) return "TEACH";
+  if (mode == PLAY) return repeatPlayback ? "REPEAT_LOOP" : "REPEAT_PTS";
+  if (mode == PLAY_STREAM) return repeatPlayback ? "REPEAT_SPLINE_LOOP" : "REPEAT_SPLINE";
+  return "HOLD";
+}
 void publishState() {
   if (!mqtt.connected() || (!webOwner && simFollowMode) || uint32_t(millis() - lastPub) < cfg::MQTT_PUB_MS) return;
   lastPub = millis();
@@ -784,9 +799,9 @@ void publishState() {
       p.servo[i] = liveFiltered[i];
     }
   }
-  char out[80];
-  snprintf(out, sizeof(out), "%ld,%.1f,%.1f,%.1f,%.1f,%.1f",
-           (long)p.base, p.servo[0], p.servo[1], p.servo[2], p.servo[3], p.servo[4]);
+  char out[112];
+  snprintf(out, sizeof(out), "%ld,%.1f,%.1f,%.1f,%.1f,%.1f,%s",
+           (long)p.base, p.servo[0], p.servo[1], p.servo[2], p.servo[3], p.servo[4], currentRobotStateTag());
   mqtt.publish(topicState, out);
 }
 
