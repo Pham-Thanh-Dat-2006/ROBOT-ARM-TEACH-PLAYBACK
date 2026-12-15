@@ -1,4 +1,4 @@
-# ArmTwin-6D — Cánh Tay Robot 6 Trục Teach & Playback & Digital Twin
+ # ArmTwin-6D — Cánh Tay Robot 6 Trục Teach & Playback & Digital Twin
 
 > **Cánh tay robot để bàn 5 bậc tự do + tay kẹp (6 trục)** điều khiển bằng **ESP32**, hỗ trợ **cầm tay dạy chuyển động (Teach & Playback)**, **điều khiển trực tiếp qua Web không cần Internet**, và **đồng bộ Bản sao số (Digital Twin) hai chiều thời gian thực với NVIDIA Isaac Sim** qua giao thức MQTT.
 
