@@ -45,14 +45,14 @@ constexpr bool AS5600_REVERSE = false;
 constexpr int32_t BASE_MIN = -900, BASE_MAX = 900;
 constexpr uint32_t TICK_US = 2000;
 constexpr uint32_t SERVO_UPDATE_US = 20000; // 50 Hz chong rung PCA9685
-constexpr uint16_t BASE_MAX_PPS = 180;
-constexpr uint16_t BASE_MAX_ACCEL = 360;
-constexpr uint16_t SERVO_MAX_DPS = 55;
-constexpr uint16_t SERVO_MAX_ACCEL = 110;
-constexpr uint16_t SERVO_MAX_US_PER_SEC = 620;
+constexpr uint16_t BASE_MAX_PPS = 120;
+constexpr uint16_t BASE_MAX_ACCEL = 180;
+constexpr uint16_t SERVO_MAX_DPS = 32;
+constexpr uint16_t SERVO_MAX_ACCEL = 45;
+constexpr uint16_t SERVO_MAX_US_PER_SEC = 380;
 constexpr uint16_t MAX_POINTS = 60;
 constexpr uint32_t MIN_MOVE_MS = 500, MAX_MOVE_MS = 30000, MAX_HOLD_MS = 30000;
-constexpr uint32_t LINK_TIMEOUT_MS = 3000;
+constexpr uint32_t LINK_TIMEOUT_MS = 15000;
 
 // 5 bien tro servo (ADC1): D34, D35, D32, D33, VP(36).
 constexpr uint8_t POT_PIN[SERVO_COUNT] = {34, 35, 32, 33, 36};
@@ -61,7 +61,7 @@ constexpr int16_t CAL_DEG_B[SERVO_COUNT] = {120,  150,  150,  150,  180};
 constexpr uint16_t CAL_MV_A[SERVO_COUNT] = {600,  950,  2500, 600,  3090};
 constexpr uint16_t CAL_MV_B[SERVO_COUNT] = {1710, 2080, 1320, 2580, 1110};
 constexpr uint16_t POT_MV_MIN = 15, POT_MV_MAX = 3280;
-constexpr uint8_t POT_SAMPLES = 8;
+constexpr uint8_t POT_SAMPLES = 12;
 
 // 3 nut bam + 3 den LED (khop mach hien tai).
 constexpr uint8_t BTN_TEACH = 13, BTN_SAVE = 14, BTN_REPEAT = 25;
@@ -69,15 +69,15 @@ constexpr uint8_t LED_TEACH = 26, LED_SAVE = 18, LED_REPEAT = 4;
 constexpr uint32_t LONG_PRESS_MS = 1500, DEBOUNCE_MS = 30, SAVE_LED_MS = 400;
 
 // Thoi gian & ghi lien tuc (RDP + Catmull-Rom Spline + Auto-Grip).
-constexpr uint32_t DEFAULT_MOVE_MS = 2000, DEFAULT_HOLD_MS = 500;
-constexpr uint32_t RETURN_MS = 3000, RETURN_START_MS = 7000;
+constexpr uint32_t DEFAULT_MOVE_MS = 2500, DEFAULT_HOLD_MS = 500;
+constexpr uint32_t RETURN_MS = 3500, RETURN_START_MS = 3500, ARM_RETURN_MS = 2800;
 constexpr uint16_t MAX_STREAM_FRAMES = 400;
 constexpr uint32_t STREAM_SAMPLE_MS = 80;
-constexpr float STREAM_EMA_ALPHA = 0.25f;
-constexpr uint8_t STREAM_SMOOTH_PASSES = 3;
-constexpr float RDP_EPSILON_DEG = 3.0f;
-constexpr float STREAM_MAX_DPS = 65.0f;
-constexpr float STREAM_MAX_ACCEL = 110.0f;
+constexpr float STREAM_EMA_ALPHA = 0.18f;
+constexpr uint8_t STREAM_SMOOTH_PASSES = 6;
+constexpr float RDP_EPSILON_DEG = 4.5f;
+constexpr float STREAM_MAX_DPS = 38.0f;
+constexpr float STREAM_MAX_ACCEL = 50.0f;
 
 constexpr bool GRIPPER_AUTO_CLOSE = true;
 constexpr int16_t GRIPPER_CLOSE_THRESHOLD = 100;

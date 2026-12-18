@@ -66,6 +66,8 @@ uint16_t asLastRaw = 0;
 int32_t asMultiRaw = 0;
 uint32_t lastTick = 0, lastServoWrite = 0, waitStart = 0, lastSampleAt = 0, streamPlayStart = 0;
 uint32_t lastPub = 0, lastMqttLoop = 0, lastReconnect = 0, lastAsPoll = 0;
+bool staConnecting = false;
+uint32_t staAttemptAt = 0, staNextRetryAt = 0;
 float streamFiltered[cfg::SERVO_COUNT] = {};
 float streamVel[cfg::SERVO_COUNT] = {};
 float liveFiltered[cfg::SERVO_COUNT] = {60, 120, 120, 90, 90};
@@ -190,7 +192,7 @@ bool writeServos() {
     if (cfg::REVERSE_SERVO[i]) deg = 180.0f - deg;
     const float us = cfg::MIN_US[i] + (cfg::MAX_US[i] - cfg::MIN_US[i]) * deg / 180.0f;
     const uint16_t ticks = uint16_t(lroundf(us * cfg::SERVO_HZ * 4096.0f / 1000000.0f));
-    if (ticks == lastPWM[i]) continue;
+    if (lastPWM[i] != 0xFFFF && abs(int(ticks) - int(lastPWM[i])) <= 1) continue;
     const uint16_t on = cfg::STAGGER_SERVO_PULSES ? i * 4096U / cfg::SERVO_COUNT : 0;
     if (pwm.setPWM(cfg::CHANNEL[i], on, (on + ticks) & 0x0FFF) != 0) {
       pcaReady = false;
@@ -408,12 +410,22 @@ void setupWebRoutes() {
     if (armed || !pcaReady || server.arg("zeroConfirmed") != "1") {
       reply(409, "Cần PCA9685 hoạt động và xác nhận đế đang tại mốc 0."); return;
     }
-    motion.current = initialPose();
+    Pose startNow;
+    const bool hasFeedback = readPose(startNow);
+    startNow.base = 0; // Nguoi dung da xac nhan de dang tai moc 0
+    motion.current = hasFeedback ? startNow : initialPose();
     for (uint8_t i = 0; i < cfg::SERVO_COUNT; ++i) lastPWM[i] = 0xFFFF;
     if (!writeServos()) { reply(503, notice); return; }
     digitalWrite(cfg::ENABLE_PIN, LOW);
     armed = true; halted = false; ++poseRevision; lastContact = millis();
-    notice = "Đã bật điều khiển Web."; reply(200, notice);
+    if (hasFeedback) {
+      motion.start(initialPose(), cfg::ARM_RETURN_MS);
+      lastTick = micros();
+      notice = "Đã bật điều khiển Web — đang đưa êm về vị trí bắt đầu.";
+    } else {
+      notice = "Đã bật điều khiển Web.";
+    }
+    reply(200, notice);
   });
   server.on("/api/resume", HTTP_POST, []() {
     if (!epochRequired()) return;
@@ -761,7 +773,7 @@ void onMqttMessage(char *topic, byte *payload, unsigned int length) {
   motion.setLive(target);
 }
 void ensureMqtt() {
-  if ((!webOwner && (mode == PLAY || mode == PLAY_STREAM)) || (webOwner && (motion.active || playing))) return;
+  if ((!webOwner && (mode == PLAY || mode == PLAY_STREAM)) || (webOwner && (armed || motion.active || motion.live || playing))) return;
   if (WiFi.status() != WL_CONNECTED || mqtt.connected()) return;
   if (uint32_t(millis() - lastReconnect) < 4000) return;
   lastReconnect = millis();
@@ -848,11 +860,37 @@ void updateLeds() {
   } else if (saveLedOn && int32_t(now - saveLedUntil) >= 0) {
     saveLedOn = false; digitalWrite(cfg::LED_SAVE, LOW);
   } else if (!saveLedOn) {
-    digitalWrite(cfg::LED_SAVE, mqtt.connected() ? LOW : ((now / 600) % 2));
+    digitalWrite(cfg::LED_SAVE, LOW);
   }
   if (mode == PLAY || mode == PLAY_STREAM || simFollowMode) digitalWrite(cfg::LED_REPEAT, HIGH);
   else if (mode == HOLD) digitalWrite(cfg::LED_REPEAT, (now / 300) % 2);
   else digitalWrite(cfg::LED_REPEAT, LOW);
+}
+
+void startStaConnect() {
+  if (cfg::WIFI_SSID[0] == '\0' || strcmp(cfg::WIFI_SSID, "TEN-WIFI") == 0) return;
+  if (cfg::WIFI_PASS[0] == '\0') WiFi.begin(cfg::WIFI_SSID);
+  else WiFi.begin(cfg::WIFI_SSID, cfg::WIFI_PASS);
+  staConnecting = true;
+  staAttemptAt = millis();
+}
+void serviceStaWifi() {
+  if (cfg::WIFI_SSID[0] == '\0' || strcmp(cfg::WIFI_SSID, "TEN-WIFI") == 0) return;
+  const uint32_t now = millis();
+  if (WiFi.status() == WL_CONNECTED) {
+    staConnecting = false;
+    return;
+  }
+  if (staConnecting) {
+    // Sau 6 giay khong thay Wi-Fi nha -> dung quet STA de AP RobotArm-Teach on dinh 100%.
+    if (uint32_t(now - staAttemptAt) >= 6000) {
+      WiFi.disconnect(false, false);
+      staConnecting = false;
+      staNextRetryAt = now + 30000;
+    }
+  } else if (!webOwner && int32_t(now - staNextRetryAt) >= 0) {
+    startStaConnect();
+  }
 }
 
 void setup() {
@@ -884,11 +922,10 @@ void setup() {
 
   // Che do kep: vua phat AP (RobotArm-Teach cho Web) vua noi STA (Wi-Fi nha/4G cho Isaac Sim).
   WiFi.mode(WIFI_AP_STA);
-  WiFi.softAP(cfg::WIFI_NAME, cfg::WIFI_PASSWORD);
-  if (cfg::WIFI_SSID[0] != '\0') {
-    if (cfg::WIFI_PASS[0] == '\0') WiFi.begin(cfg::WIFI_SSID);
-    else WiFi.begin(cfg::WIFI_SSID, cfg::WIFI_PASS);
-  }
+  WiFi.setSleep(false);
+  WiFi.setAutoReconnect(false);
+  WiFi.softAP(cfg::WIFI_NAME, cfg::WIFI_PASSWORD, 1, 0, 4);
+  startStaConnect();
   setupWebRoutes();
   server.begin();
   mqtt.setServer(cfg::MQTT_HOST, cfg::MQTT_PORT);
@@ -897,8 +934,9 @@ void setup() {
 }
 
 void loop() {
-  pollAs5600();
+  if (!webOwner) pollAs5600();
   updateModeSwitch();
+  serviceStaWifi();
   ensureMqtt();
   if (uint32_t(millis() - lastMqttLoop) >= 5) {
     lastMqttLoop = millis();

@@ -13,7 +13,7 @@
   - **5 khớp Servo (Vai, Khuỷu, Cổ tay gập, Cổ tay xoay, Tay kẹp):** Điều khiển qua mạch mở rộng **PCA9685 (16 kênh PWM)** kết hợp **dây phản hồi biến trở trong servo** nối về ADC của ESP32 để đọc góc thực khi cầm tay di chuyển.
 - **3 chế độ hoạt động tích hợp trong 1 firmware duy nhất (`robot_arm_all`):**
   1. **Teach & Playback bằng 3 nút bấm vật lý (`TEACH`, `SAVE`, `REPEAT`):** Cầm trực tiếp tay robot để dạy **từng điểm (Waypoint)** hoặc **ghi quỹ đạo liên tục (Continuous Motion)**; tự động trích xuất điểm đặc trưng (Ramer–Douglas–Peucker) + nội suy **Catmull–Rom Spline** giúp phát lại êm mượt, hỗ trợ **Auto-Grip** tự kẹp chặt vật và lưu vĩnh viễn vào bộ nhớ Flash (NVS).
-  2. **Điều khiển qua Web trên điện thoại/máy tính:** Chỉ cần kết nối Wi-Fi do ESP32 phát (`RobotArm-Teach`) và mở `http://192.168.4.1`, hệ thống **tự động chuyển sang chế độ Web** (kéo thanh trượt phản hồi trực tiếp, chạy nhóm đồng bộ, ghi/phát chuỗi). Ngắt Wi-Fi sẽ tự trả về chế độ nút bấm.
+  2. **Điều khiển thủ công (Manual) từng khớp qua Web:** Chỉ cần kết nối Wi-Fi do ESP32 phát (`RobotArm-Teach`) và mở `http://192.168.4.1`, hệ thống **tự động chuyển sang chế độ Web** tối giản (kéo thanh trượt hoặc bấm `− / ＋` từng khớp, nút nhanh Mở/Đóng kẹp, nút Về gốc và Dừng khẩn cấp). Ngắt Wi-Fi sẽ tự trả về chế độ nút bấm.
   3. **Digital Twin hai chiều trên NVIDIA Isaac Sim 6.1:** Đồng bộ góc thực tế **Real → Sim** (40 Hz qua MQTT) kèm bảng **Telemetry HUD** thời gian thực, hoặc điều khiển ngược **Sim → Real** từ thanh trượt trong Isaac Sim.
 
 ---
@@ -137,13 +137,13 @@ Trên máy Linux đã cài **NVIDIA Isaac Sim 6.1**:
    - `zero`: Đặt lại mốc 0 cho cảm biến góc đế AS5600.
    - `cal` / `clearcal`: Hiệu chỉnh lại dải điện áp biến trở servo hoặc về mặc định.
 
-### Chế độ 2: Điều khiển trực tiếp qua Web trên điện thoại / máy tính
+### Chế độ 2: Điều khiển thủ công (Manual) từng khớp qua Web
 1. Trên điện thoại, bắt Wi-Fi **`RobotArm-Teach`** (mật khẩu: **`robotarm123`**). Chọn *Giữ kết nối Wi-Fi dù không có Internet*.
 2. Mở trình duyệt và truy cập **`http://192.168.4.1`** → ESP32 tự động chuyển sang chế độ Web.
-3. Nhấn **Bật điều khiển**, sau đó:
-   - Kéo thanh trượt các khớp để **điều khiển trực tiếp** theo thời gian thực (hoặc tắt *Điều khiển trực tiếp* để chọn nhiều khớp rồi bấm **Chạy nhóm**).
-   - Bấm **Ghi tư thế hiện tại** → **Lưu bộ nhớ** → **Chạy chuỗi** để phát lại.
-   - Bấm **DỪNG** bất kỳ lúc nào để dừng khẩn cấp, hoặc **Nhả động cơ** khi xong việc.
+3. Nhấn **Bật điều khiển** (robot lướt êm từ góc hiện tại về vị trí bắt đầu trong ~2,8 giây), sau đó:
+   - Kéo thanh trượt, bấm **`− / ＋`** hoặc nhập số để điều khiển **từng khớp** trực tiếp.
+   - Dùng nút nhanh **`Mở kẹp (10°)` / `Đóng kẹp (180°)`** để đóng mở kẹp tức thì.
+   - Bấm **`■ DỪNG KHẨN CẤP`** bất kỳ lúc nào để dừng ngay, hoặc **Nhả động cơ** khi xong việc.
 4. Khi ngắt kết nối Wi-Fi `RobotArm-Teach` trên điện thoại (~2 giây), robot tự trả quyền điều khiển về lại 3 nút bấm.
 
 ### Chế độ 3: Đồng bộ Digital Twin với NVIDIA Isaac Sim
