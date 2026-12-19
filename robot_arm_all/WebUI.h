@@ -100,6 +100,8 @@ input[type=number]:focus{outline:2px solid var(--accent);outline-offset:-1px}
 
 .quick-grip{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
 .quick-grip button{min-height:36px;font-size:13px;padding:6px 10px}
+.fine-base{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
+.fine-base button{min-height:36px;font-size:13px;padding:6px 4px}
 
 .dock{
   position:fixed;left:0;right:0;bottom:0;z-index:20;
@@ -202,7 +204,7 @@ function canMove() {
 function queueSingleAxis(axis, value) {
   if (!canMove() || value === '' || !Number.isFinite(Number(value))) return;
   pendingAxis = axis;
-  pendingVal = Math.round(Number(value));
+  pendingVal = axis === 0 ? Math.round(Number(value)) : Math.round(Number(value) * 2) / 2;
   activeAxis = axis;
   highlightActive();
   const wait = Math.max(0, 65 - (Date.now() - lastSendAt));
@@ -251,17 +253,23 @@ function updateButtons() {
 
 function buildAxes(s) {
   const list = [
-    {name:'Đế xoay', sub:'NEMA17 · Xung từ mốc 0', min:s.baseMin, max:s.baseMax, value:s.base, unit:'xung', step:15},
+    {name:'Đế xoay', sub:'NEMA17 · 1 xung = 0.4° (900 xung = 360°)', min:s.baseMin, max:s.baseMax, value:s.base, unit:'xung', step:3, fineStep:1},
     ...s.servos.map((x, idx) => ({
       name:x.name, sub:'Servo ' + (idx + 1) + ' · Kênh PCA #' + (x.channel ?? idx),
-      min:x.min, max:x.max, value:x.value, unit:'°', step:5
+      min:x.min, max:x.max, value:x.value, unit:'°', step:2, fineStep:0.5
     }))
   ];
   $('axes').replaceChildren();
   list.forEach((axis, i) => {
     const row = document.createElement('div');
     row.className = 'axis';
+    const isBase = (i === 0);
     const isGrip = (i === list.length - 1);
+    const fineHtml = isBase
+      ? '<div class="fine-base"><button data-d="-5" type="button">−5 (−2°)</button><button data-d="-1" type="button">−1 (−0.4°)</button><button data-d="1" type="button">＋1 (＋0.4°)</button><button data-d="5" type="button">＋5 (＋2°)</button></div>'
+      : isGrip
+        ? '<div class="fine-base"><button class="g-open" type="button">Mở (10°)</button><button data-d="-1" type="button">−1°</button><button data-d="1" type="button">＋1°</button><button class="g-close primary" type="button">Đóng (180°)</button></div>'
+        : '<div class="fine-base"><button data-d="-5" type="button">−5°</button><button data-d="-0.5" type="button">−0.5°</button><button data-d="0.5" type="button">＋0.5°</button><button data-d="5" type="button">＋5°</button></div>';
     row.innerHTML =
       '<div class="axis-top"><strong></strong><span class="readout"></span></div>' +
       '<span class="axis-sub"></span>' +
@@ -271,8 +279,7 @@ function buildAxes(s) {
         '<input type="number" required>' +
         '<button class="plus" type="button">＋</button>' +
         '<span class="unit"></span>' +
-      '</div>' +
-      (isGrip ? '<div class="quick-grip"><button class="g-open" type="button">Mở kẹp (10°)</button><button class="g-close primary" type="button">Đóng kẹp (180°)</button></div>' : '');
+      '</div>' + fineHtml;
 
     row.querySelector('strong').textContent = axis.name;
     row.querySelector('.axis-sub').textContent = axis.sub;
@@ -281,21 +288,25 @@ function buildAxes(s) {
     const slider = row.querySelector('[type=range]');
     const number = row.querySelector('[type=number]');
     [slider, number].forEach(el => {
-      el.min = axis.min; el.max = axis.max; el.step = 1;
-      el.value = Math.round(axis.value);
+      el.min = axis.min; el.max = axis.max; el.step = axis.fineStep;
+      el.value = isBase ? Math.round(axis.value) : Number(axis.value).toFixed(1);
     });
 
     const applyVal = v => {
-      const clamped = Math.round(Math.max(axis.min, Math.min(axis.max, Number(v))));
-      if (!Number.isFinite(clamped)) return;
-      slider.value = number.value = clamped;
-      queueSingleAxis(i, clamped);
+      const raw = Math.max(axis.min, Math.min(axis.max, Number(v)));
+      if (!Number.isFinite(raw)) return;
+      const snapped = isBase ? Math.round(raw) : Math.round(raw * 2) / 2;
+      slider.value = number.value = snapped;
+      queueSingleAxis(i, snapped);
     };
 
     slider.addEventListener('input', () => { number.value = slider.value; queueSingleAxis(i, slider.value); });
     number.addEventListener('change', () => applyVal(number.value));
     row.querySelector('.minus').onclick = () => applyVal(Number(number.value) - axis.step);
     row.querySelector('.plus').onclick = () => applyVal(Number(number.value) + axis.step);
+    row.querySelectorAll('.fine-base button[data-d]').forEach(b => {
+      b.onclick = () => applyVal(Number(number.value) + Number(b.dataset.d));
+    });
     if (isGrip) {
       row.querySelector('.g-open').onclick = () => applyVal(10);
       row.querySelector('.g-close').onclick = () => applyVal(180);
@@ -306,7 +317,8 @@ function buildAxes(s) {
 
 function syncTargets(s) {
   [...$('axes').children].forEach((row, i) => {
-    const val = Math.round(i === 0 ? (s.targetBase ?? s.base) : (s.servos[i - 1].target ?? s.servos[i - 1].value));
+    const raw = i === 0 ? (s.targetBase ?? s.base) : (s.servos[i - 1].target ?? s.servos[i - 1].value);
+    const val = i === 0 ? Math.round(raw) : Math.round(Number(raw) * 2) / 2;
     row.querySelector('[type=range]').value = val;
     row.querySelector('[type=number]').value = val;
   });
@@ -326,7 +338,7 @@ function render(s) {
   $('notice').textContent = s.notice || '';
 
   [...$('axes').children].forEach((row, i) => {
-    const cur = i === 0 ? s.base + ' xung' : Number(s.servos[i - 1].value).toFixed(0) + '°';
+    const cur = i === 0 ? (s.base + ' xung (' + (s.base * 0.4).toFixed(1) + '°)') : (Number(s.servos[i - 1].value).toFixed(1) + '°');
     row.querySelector('.readout').textContent = cur;
   });
   updateButtons();

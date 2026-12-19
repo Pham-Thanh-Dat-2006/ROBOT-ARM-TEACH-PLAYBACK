@@ -187,12 +187,17 @@ void haltWebMotion(const String &reason) {
   notice = reason;
 }
 bool writeServos() {
+  const bool movingNow = motion.active || motion.live || (!webOwner && (mode == PLAY || mode == PLAY_STREAM));
   for (uint8_t i = 0; i < cfg::SERVO_COUNT; ++i) {
     float deg = motion.current.servo[i];
     if (cfg::REVERSE_SERVO[i]) deg = 180.0f - deg;
     const float us = cfg::MIN_US[i] + (cfg::MAX_US[i] - cfg::MIN_US[i]) * deg / 180.0f;
     const uint16_t ticks = uint16_t(lroundf(us * cfg::SERVO_HZ * 4096.0f / 1000000.0f));
-    if (lastPWM[i] != 0xFFFF && abs(int(ticks) - int(lastPWM[i])) <= 1) continue;
+    if (movingNow) {
+      if (ticks == lastPWM[i]) continue; // Xuat min tung 1 tick (~0.44 deg) khi dang chay
+    } else if (lastPWM[i] != 0xFFFF && abs(int(ticks) - int(lastPWM[i])) <= 1) {
+      continue; // Vung chet +-1 tick chong re khi dung yen
+    }
     const uint16_t on = cfg::STAGGER_SERVO_PULSES ? i * 4096U / cfg::SERVO_COUNT : 0;
     if (pwm.setPWM(cfg::CHANNEL[i], on, (on + ticks) & 0x0FFF) != 0) {
       pcaReady = false;
@@ -332,6 +337,15 @@ bool numberArg(const char *name, long minValue, long maxValue, long &out) {
   if (errno || end == s.c_str() || *end || v < minValue || v > maxValue) return false;
   out = v; return true;
 }
+bool floatArg(const char *name, float minValue, float maxValue, float &out) {
+  if (!server.hasArg(name)) return false;
+  String s = server.arg(name);
+  if (!s.length() || s.length() > 12) return false;
+  char *end; errno = 0;
+  const float v = strtof(s.c_str(), &end);
+  if (errno || end == s.c_str() || *end || !isfinite(v) || v < minValue || v > maxValue) return false;
+  out = v; return true;
+}
 bool idleRequired() {
   if (motion.active || motion.live || playing) { reply(409, "Robot đang chạy. Hãy dừng trước."); return false; }
   return true;
@@ -441,12 +455,18 @@ void setupWebRoutes() {
     Pose target = motion.target();
     for (uint8_t axis = 0; axis <= cfg::SERVO_COUNT; ++axis) {
       if (!(mask & (1L << axis))) continue;
-      char key[] = "a0"; key[1] = '0' + axis; long value;
-      if (!numberArg(key, axis == 0 ? cfg::BASE_MIN : cfg::MIN_DEG[axis - 1],
-                     axis == 0 ? cfg::BASE_MAX : cfg::MAX_DEG[axis - 1], value)) {
-        reply(400, "Mục tiêu ngoài giới hạn."); return;
+      char key[] = "a0"; key[1] = '0' + axis;
+      if (axis == 0) {
+        long value;
+        if (!numberArg(key, cfg::BASE_MIN, cfg::BASE_MAX, value)) { reply(400, "Mục tiêu ngoài giới hạn."); return; }
+        target.base = value;
+      } else {
+        float value;
+        if (!floatArg(key, float(cfg::MIN_DEG[axis - 1]), float(cfg::MAX_DEG[axis - 1]), value)) {
+          reply(400, "Mục tiêu ngoài giới hạn."); return;
+        }
+        target.servo[axis - 1] = value;
       }
-      if (axis == 0) target.base = value; else target.servo[axis - 1] = value;
     }
     if (!motion.live) lastTick = micros();
     if (!motion.setLive(target)) { reply(400, "Tư thế không hợp lệ."); return; }
@@ -473,12 +493,18 @@ void setupWebRoutes() {
     Pose target = motion.current;
     for (uint8_t axis = 0; axis <= cfg::SERVO_COUNT; ++axis) {
       if (!(mask & (1L << axis))) continue;
-      char key[] = "a0"; key[1] = '0' + axis; long value;
-      if (!numberArg(key, axis == 0 ? cfg::BASE_MIN : cfg::MIN_DEG[axis - 1],
-                     axis == 0 ? cfg::BASE_MAX : cfg::MAX_DEG[axis - 1], value)) {
-        reply(400, "Mục tiêu ngoài giới hạn."); return;
+      char key[] = "a0"; key[1] = '0' + axis;
+      if (axis == 0) {
+        long value;
+        if (!numberArg(key, cfg::BASE_MIN, cfg::BASE_MAX, value)) { reply(400, "Mục tiêu ngoài giới hạn."); return; }
+        target.base = value;
+      } else {
+        float value;
+        if (!floatArg(key, float(cfg::MIN_DEG[axis - 1]), float(cfg::MAX_DEG[axis - 1]), value)) {
+          reply(400, "Mục tiêu ngoài giới hạn."); return;
+        }
+        target.servo[axis - 1] = value;
       }
-      if (axis == 0) target.base = value; else target.servo[axis - 1] = value;
     }
     if (!motion.start(target, ms)) { reply(400, "Tư thế không hợp lệ."); return; }
     ++poseRevision; lastTick = micros(); lastContact = millis();
