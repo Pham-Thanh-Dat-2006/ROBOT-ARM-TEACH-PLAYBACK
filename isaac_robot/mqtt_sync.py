@@ -53,11 +53,11 @@ SIM_OFFSET_DEG = {
     'wrist_roll': 0.0,
 }
 
-# Kep: Isaac Sim 0.0 rad = dong, -0.65 rad = mo | Robot that: 180 deg = dong, 10 deg = mo
+# Kep: Isaac Sim 0.0 rad = dong, -0.65 rad = mo | Robot that: 155 deg = dong, 10 deg = mo
 GRIPPER_SIM_OPEN_RAD = -0.65
 GRIPPER_SIM_CLOSED_RAD = 0.0
 GRIPPER_REAL_OPEN_DEG = 10.0
-GRIPPER_REAL_CLOSED_DEG = 180.0
+GRIPPER_REAL_CLOSED_DEG = 155.0
 
 
 class IsaacMqttBridge:

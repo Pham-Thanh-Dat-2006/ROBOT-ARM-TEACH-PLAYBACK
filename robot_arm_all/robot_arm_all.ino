@@ -50,11 +50,15 @@ Waypoint points[cfg::MAX_POINTS];
 StreamFrame streamBuf[cfg::MAX_STREAM_FRAMES];
 SavedProgram saved;
 SavedStream savedStream;
+PotCal potCal;
+As5600Cal asCal;
+bool asCalReady = false;
 Button btnTeach(cfg::BTN_TEACH), btnSave(cfg::BTN_SAVE), btnRepeat(cfg::BTN_REPEAT);
 
 // Che do tong: webOwner = true khi co dien thoai bat Wi-Fi AP cua ESP32.
 bool webOwner = false;
-uint32_t apLostSince = 0;
+bool debugRaw = false;
+uint32_t apLostSince = 0, lastRawPrint = 0;
 
 // Trang thai chung & nut bam / Isaac
 Mode mode = TEACH;
@@ -70,6 +74,47 @@ bool staConnecting = false;
 uint32_t staAttemptAt = 0, staNextRetryAt = 0;
 float streamFiltered[cfg::SERVO_COUNT] = {};
 float streamVel[cfg::SERVO_COUNT] = {};
+float streamTarget[cfg::SERVO_COUNT] = {};
+float servoTrim[cfg::SERVO_COUNT] = {}; // Bu vong kin theo dien ap mV cho 4 khop tay
+uint32_t lastTrimAt = 0;
+bool inAutoCal = false;
+float streamT = 0.0f, playRate = 0.0f; // Vi tri phat (don vi: frame) & he so toc do phat
+
+// Bo dem ghi du lieu chan doan (Lenh vs Cam bien thuc te) de xuat CSV qua /api/diag
+struct DiagSample {
+  uint32_t ms;
+  uint8_t modeTag;
+  int16_t cmdBase, realBase;
+  int16_t cmdD[cfg::SERVO_COUNT];
+  int16_t realD[cfg::SERVO_COUNT];
+  int8_t trimD[4];
+};
+constexpr uint16_t MAX_DIAG_SAMPLES = 150;
+DiagSample diagBuf[MAX_DIAG_SAMPLES];
+uint16_t diagCount = 0;
+uint32_t diagStartMs = 0, lastDiagAt = 0;
+void resetDiagLog() { diagCount = 0; diagStartMs = millis(); lastDiagAt = 0; }
+bool readPose(Pose &out);
+void sampleDiagLog() {
+  if (webOwner || inAutoCal || diagCount >= MAX_DIAG_SAMPLES) return;
+  if (mode != PLAY && mode != PLAY_STREAM && !(mode == HOLD && diagCount > 0 && uint32_t(millis() - diagStartMs) < 30000)) return;
+  const uint32_t now = millis();
+  if (diagCount > 0 && uint32_t(now - lastDiagAt) < 150) return;
+  if (diagCount == 0) diagStartMs = now;
+  lastDiagAt = now;
+  Pose realP; readPose(realP);
+  DiagSample &d = diagBuf[diagCount++];
+  d.ms = now - diagStartMs;
+  d.modeTag = uint8_t(mode);
+  d.cmdBase = int16_t(constrain(motion.current.base, int32_t(-32000), int32_t(32000)));
+  d.realBase = int16_t(constrain(realP.base, int32_t(-32000), int32_t(32000)));
+  for (uint8_t i = 0; i < cfg::SERVO_COUNT; ++i) {
+    d.cmdD[i] = int16_t(lroundf(motion.current.servo[i] * 10.0f));
+    d.realD[i] = int16_t(lroundf(realP.servo[i] * 10.0f));
+  }
+  for (uint8_t i = 0; i < 4; ++i)
+    d.trimD[i] = int8_t(constrain(lroundf(servoTrim[i] * 10.0f), -125L, 125L));
+}
 float liveFiltered[cfg::SERVO_COUNT] = {60, 120, 120, 90, 90};
 float streamBasePos = 0.0f, streamBaseVel = 0.0f;
 char topicState[64], topicCmd[64];
@@ -108,13 +153,25 @@ bool readAs5600Raw(uint16_t &rawOut) {
   rawOut = (uint16_t(b[0] & 0x0F) << 8) | b[1];
   return true;
 }
+bool readAs5600Corrected(uint16_t &corrOut) {
+  uint16_t raw = 0;
+  if (!readAs5600Raw(raw)) return false;
+  if (!asCalReady) { corrOut = raw; return true; }
+  const float pos = float(raw) * float(AS_LUT_SIZE) / 4096.0f;
+  const uint8_t b0 = uint8_t(pos) & (AS_LUT_SIZE - 1);
+  const uint8_t b1 = (b0 + 1) & (AS_LUT_SIZE - 1);
+  const float frac = pos - floorf(pos);
+  const int32_t corr = lroundf(asCal.errRaw[b0] + (asCal.errRaw[b1] - asCal.errRaw[b0]) * frac);
+  corrOut = uint16_t((int32_t(raw) + corr + 4096) & 0x0FFF);
+  return true;
+}
 void pollAs5600() {
   if (!cfg::USE_AS5600 || !asReady) return;
   const uint32_t now = millis();
-  if (uint32_t(now - lastAsPoll) < 5) return;
+  if (uint32_t(now - lastAsPoll) < 10) return;
   lastAsPoll = now;
   uint16_t raw = 0;
-  if (!readAs5600Raw(raw)) return;
+  if (!readAs5600Corrected(raw)) return;
   int16_t diff = int16_t(raw) - int16_t(asLastRaw);
   if (diff > 2048) diff -= 4096; else if (diff < -2048) diff += 4096;
   asMultiRaw += diff; asLastRaw = raw;
@@ -127,7 +184,7 @@ int32_t baseStepsFromAs5600() {
 void initAs5600() {
   if (!cfg::USE_AS5600) return;
   uint8_t st = 0; uint16_t raw = 0;
-  if (!readAs5600Reg(0x0B, &st, 1) || !readAs5600Raw(raw)) { asReady = false; return; }
+  if (!readAs5600Reg(0x0B, &st, 1) || !readAs5600Corrected(raw)) { asReady = false; return; }
   asReady = true; asLastRaw = raw; asMultiRaw = 0;
   say("AS5600 OK (0x36).");
 }
@@ -139,18 +196,86 @@ uint16_t readMv(uint8_t s) {
   }
   return (cfg::POT_SAMPLES > 2) ? (sum - mn - mx) / (cfg::POT_SAMPLES - 2) : (sum / cfg::POT_SAMPLES);
 }
+// Loc trung vi 3 mau theo thoi gian: triet 100% xung nhieu EMI (+30..45 deg) ma khong gay tre.
+uint16_t mvHist[cfg::SERVO_COUNT][3] = {};
+bool mvHistInit[cfg::SERVO_COUNT] = {};
+uint16_t readMvClean(uint8_t s) {
+  const uint16_t v = readMv(s);
+  if (!mvHistInit[s]) {
+    mvHist[s][0] = mvHist[s][1] = mvHist[s][2] = v;
+    mvHistInit[s] = true;
+    return v;
+  }
+  mvHist[s][0] = mvHist[s][1];
+  mvHist[s][1] = mvHist[s][2];
+  mvHist[s][2] = v;
+  uint16_t a = mvHist[s][0], b = mvHist[s][1], c = mvHist[s][2];
+  if (a > b) { uint16_t t = a; a = b; b = t; }
+  if (b > c) { uint16_t t = b; b = c; c = t; }
+  if (a > b) { uint16_t t = a; a = b; b = t; }
+  return b;
+}
 bool readPose(Pose &out) {
   bool ok = true;
   out.base = (cfg::USE_AS5600 && asReady) ? baseStepsFromAs5600() : 0;
   for (uint8_t s = 0; s < cfg::SERVO_COUNT; ++s) {
-    const uint16_t mv = readMv(s);
+    const uint16_t mv = readMvClean(s);
     if (mv < cfg::POT_MV_MIN || mv > cfg::POT_MV_MAX) ok = false;
-    const float slope = float(cfg::CAL_DEG_B[s] - cfg::CAL_DEG_A[s]) /
-                        float(int(cfg::CAL_MV_B[s]) - int(cfg::CAL_MV_A[s]));
-    out.servo[s] = constrain(cfg::CAL_DEG_A[s] + (int(mv) - int(cfg::CAL_MV_A[s])) * slope,
+    const float slope = float(potCal.degB[s] - potCal.degA[s]) /
+                        float(int(potCal.mvB[s]) - int(potCal.mvA[s]));
+    out.servo[s] = constrain(potCal.degA[s] + (int(mv) - int(potCal.mvA[s])) * slope,
                              float(cfg::MIN_DEG[s]), float(cfg::MAX_DEG[s]));
   }
   return ok;
+}
+uint16_t mvFromDeg(uint8_t s, float deg) {
+  const float slopeMvPerDeg = float(int(potCal.mvB[s]) - int(potCal.mvA[s])) /
+                              float(potCal.degB[s] - potCal.degA[s]);
+  const float mv = float(potCal.mvA[s]) + (deg - float(potCal.degA[s])) * slopeMvPerDeg;
+  return uint16_t(constrain(lroundf(mv), long(cfg::POT_MV_MIN), long(cfg::POT_MV_MAX)));
+}
+void resetServoTrim() {
+  for (uint8_t i = 0; i < cfg::SERVO_COUNT; ++i) servoTrim[i] = 0.0f;
+}
+bool writeServos();
+void updateMvClosedLoop() {
+  if (!cfg::ENABLE_MV_CLOSED_LOOP || webOwner || inAutoCal || simFollowMode || streamPreMove) return;
+  if (mode != PLAY && mode != PLAY_STREAM && mode != HOLD) return;
+  const uint32_t now = millis();
+  if (uint32_t(now - lastTrimAt) < cfg::MV_TRIM_INTERVAL_MS) return;
+  lastTrimAt = now;
+  bool changed = false;
+  // Khi dang chay nhanh giam buoc bu (0.25 deg) de khong xung dot quy dao; khi cham/dung bu manh hon (0.6 deg).
+  const bool fastMove = motion.active || (mode == PLAY_STREAM && playRate > 0.35f);
+  const float maxStep = fastMove ? 0.25f : cfg::MV_TRIM_MAX_STEP;
+  // Chi bu 4 khop tay (0..3), BO QUA kep (4) va bo qua khi goc dang cham bien MIN/MAX.
+  for (uint8_t s = 0; s + 1 < cfg::SERVO_COUNT; ++s) {
+    if (motion.current.servo[s] <= cfg::MIN_DEG[s] + 1.0f ||
+        motion.current.servo[s] >= cfg::MAX_DEG[s] - 1.0f) continue;
+    const uint16_t actualMv = readMvClean(s);
+    if (actualMv < cfg::POT_MV_MIN || actualMv > cfg::POT_MV_MAX) { servoTrim[s] = 0.0f; continue; }
+    const uint16_t targetMv = mvFromDeg(s, motion.current.servo[s]);
+    const int32_t errMv = int32_t(targetMv) - int32_t(actualMv);
+    if (abs(errMv) <= int32_t(cfg::MV_DEADBAND)) continue;
+    const float slopeDegPerMv = float(potCal.degB[s] - potCal.degA[s]) /
+                                float(int(potCal.mvB[s]) - int(potCal.mvA[s]));
+    const float errDeg = float(errMv) * slopeDegPerMv;
+    if (fabsf(errDeg) > 25.0f) continue; // Bo qua xung nhieu EMI dot bien > 25 deg
+    const float step = constrain(errDeg * cfg::MV_TRIM_GAIN, -maxStep, maxStep);
+    const float next = constrain(servoTrim[s] + step, -cfg::MV_TRIM_MAX_DEG, cfg::MV_TRIM_MAX_DEG);
+    if (fabsf(next - servoTrim[s]) >= 0.05f) { servoTrim[s] = next; changed = true; }
+  }
+  if (changed && mode == HOLD) writeServos();
+}
+void initDefaultPotCal() {
+  potCal = PotCal{};
+  for (uint8_t s = 0; s < cfg::SERVO_COUNT; ++s) {
+    potCal.degA[s] = cfg::CAL_DEG_A[s];
+    potCal.degB[s] = cfg::CAL_DEG_B[s];
+    potCal.mvA[s] = cfg::CAL_MV_A[s];
+    potCal.mvB[s] = cfg::CAL_MV_B[s];
+  }
+  potCal.checksum = potCalChecksum(potCal);
 }
 
 // ---- Dieu khien dong co chung ----
@@ -177,6 +302,7 @@ bool disableAllOutputs() {
   digitalWrite(cfg::STEP_PIN, LOW);
   armed = false; halted = false; playing = false; waiting = false;
   streamRecording = false; streamPreMove = false; simFollowMode = false;
+  resetServoTrim();
   motion.stop();
   mode = TEACH;
   return servosOff();
@@ -188,8 +314,12 @@ void haltWebMotion(const String &reason) {
 }
 bool writeServos() {
   const bool movingNow = motion.active || motion.live || (!webOwner && (mode == PLAY || mode == PLAY_STREAM));
+  const bool useTrim = cfg::ENABLE_MV_CLOSED_LOOP && !webOwner && !inAutoCal && !simFollowMode &&
+                       (mode == PLAY || mode == PLAY_STREAM || mode == HOLD);
   for (uint8_t i = 0; i < cfg::SERVO_COUNT; ++i) {
     float deg = motion.current.servo[i];
+    if (useTrim && i + 1 < cfg::SERVO_COUNT)
+      deg = constrain(deg + servoTrim[i], float(cfg::MIN_DEG[i]), float(cfg::MAX_DEG[i]));
     if (cfg::REVERSE_SERVO[i]) deg = 180.0f - deg;
     const float us = cfg::MIN_US[i] + (cfg::MAX_US[i] - cfg::MIN_US[i]) * deg / 180.0f;
     const uint16_t ticks = uint16_t(lroundf(us * cfg::SERVO_HZ * 4096.0f / 1000000.0f));
@@ -258,40 +388,51 @@ void resampleStreamFromKeyframes(const uint16_t *kfIdx, const StreamFrame *kfVal
 }
 uint16_t simplifyAndSplineStream() {
   if (streamCount < 4) return streamCount;
+  // 1) Lam muot nhe 1 luot ngay tren buffer 25 Hz (giu nguyen 100% hanh dong nhanh trong RAM).
   smoothStreamBuffer();
+  if (!storageReady) return streamCount;
+
+  // 2) Nen keyframe thich ung de LUON luu duoc vao Flash (ke ca ban ghi dai 96 giay).
   static bool keep[cfg::MAX_STREAM_FRAMES];
-  static uint16_t stA[64], stB[64];
-  for (uint16_t i = 0; i < streamCount; ++i) keep[i] = false;
-  keep[0] = true; keep[streamCount - 1] = true;
+  static uint16_t stA[128], stB[128];
   const float baseDegPerStep = 360.0f / (cfg::STEP_PULSES_PER_REV * cfg::BASE_GEAR_RATIO);
-  int sp = 0; stA[sp] = 0; stB[sp] = streamCount - 1; ++sp;
-  while (sp > 0) {
-    --sp; const uint16_t a = stA[sp], b = stB[sp];
-    if (b <= a + 1) continue;
-    float maxErr = 0.0f; uint16_t best = a; const float span = float(b - a);
-    for (uint16_t i = a + 1; i < b; ++i) {
-      const float u = float(i - a) / span;
-      float err = fabsf(streamBuf[i].base - (streamBuf[a].base + (streamBuf[b].base - streamBuf[a].base) * u)) * baseDegPerStep;
-      for (uint8_t s = 0; s < cfg::SERVO_COUNT; ++s) {
-        const float aD = streamBuf[a].deciDeg[s] / 10.0f, bD = streamBuf[b].deciDeg[s] / 10.0f;
-        const float sErr = fabsf(streamBuf[i].deciDeg[s] / 10.0f - (aD + (bD - aD) * u));
-        if (sErr > err) err = sErr;
-      }
-      if (err > maxErr) { maxErr = err; best = i; }
-    }
-    if (maxErr > cfg::RDP_EPSILON_DEG && sp + 2 <= 64) {
-      keep[best] = true; stA[sp] = a; stB[sp] = best; ++sp; stA[sp] = best; stB[sp] = b; ++sp;
-    }
-  }
-  static uint16_t kfIdx[cfg::MAX_STREAM_FRAMES];
-  static StreamFrame kfVal[cfg::MAX_STREAM_FRAMES];
+  float eps = cfg::RDP_EPSILON_DEG;
   uint16_t kfCount = 0;
-  for (uint16_t i = 0; i < streamCount; ++i) if (keep[i]) { kfIdx[kfCount] = i; kfVal[kfCount] = streamBuf[i]; ++kfCount; }
-  if (kfCount < 2) return kfCount;
-  resampleStreamFromKeyframes(kfIdx, kfVal, kfCount);
-  if (storageReady && kfCount <= MAX_SAVED_KF) {
+
+  for (uint8_t attempt = 0; attempt < 12; ++attempt) {
+    for (uint16_t i = 0; i < streamCount; ++i) keep[i] = false;
+    keep[0] = true; keep[streamCount - 1] = true;
+    int sp = 0; stA[sp] = 0; stB[sp] = streamCount - 1; ++sp;
+    while (sp > 0) {
+      --sp; const uint16_t a = stA[sp], b = stB[sp];
+      if (b <= a + 1) continue;
+      float maxErr = 0.0f; uint16_t best = a; const float span = float(b - a);
+      for (uint16_t i = a + 1; i < b; ++i) {
+        const float u = float(i - a) / span;
+        float err = fabsf(streamBuf[i].base - (streamBuf[a].base + (streamBuf[b].base - streamBuf[a].base) * u)) * baseDegPerStep;
+        for (uint8_t s = 0; s < cfg::SERVO_COUNT; ++s) {
+          const float aD = streamBuf[a].deciDeg[s] / 10.0f, bD = streamBuf[b].deciDeg[s] / 10.0f;
+          const float sErr = fabsf(streamBuf[i].deciDeg[s] / 10.0f - (aD + (bD - aD) * u));
+          if (sErr > err) err = sErr;
+        }
+        if (err > maxErr) { maxErr = err; best = i; }
+      }
+      if (maxErr > eps && sp + 2 <= 128) {
+        keep[best] = true; stA[sp] = a; stB[sp] = best; ++sp; stA[sp] = best; stB[sp] = b; ++sp;
+      }
+    }
+    kfCount = 0;
+    for (uint16_t i = 0; i < streamCount; ++i) if (keep[i]) ++kfCount;
+    if (kfCount <= MAX_SAVED_KF) break;
+    eps += 0.8f;
+  }
+
+  if (kfCount >= 2 && kfCount <= MAX_SAVED_KF) {
     savedStream = SavedStream{}; savedStream.totalFrames = streamCount; savedStream.kfCount = kfCount;
-    for (uint16_t i = 0; i < kfCount; ++i) { savedStream.kfIdx[i] = kfIdx[i]; savedStream.kfVal[i] = kfVal[i]; }
+    uint16_t w = 0;
+    for (uint16_t i = 0; i < streamCount; ++i) {
+      if (keep[i]) { savedStream.kfIdx[w] = i; savedStream.kfVal[w] = streamBuf[i]; ++w; }
+    }
     savedStream.checksum = savedStreamChecksum(savedStream);
     preferences.putBytes("stream", &savedStream, sizeof(savedStream));
   }
@@ -307,7 +448,25 @@ void persistPoints() {
   }
 }
 void loadSavedAtBoot() {
+  initDefaultPotCal();
   if (!storageReady) return;
+  PotCal loadedCal;
+  if (preferences.getBytesLength("potcal") == sizeof(PotCal) &&
+      preferences.getBytes("potcal", &loadedCal, sizeof(PotCal)) == sizeof(PotCal) &&
+      validPotCal(loadedCal)) {
+    potCal = loadedCal;
+    say("Da nap hieu chinh bien tro (potcal) tu Flash.");
+  }
+  As5600Cal loadedAs;
+  if (preferences.getBytesLength("ascal") == sizeof(As5600Cal) &&
+      preferences.getBytes("ascal", &loadedAs, sizeof(As5600Cal)) == sizeof(As5600Cal) &&
+      validAsCal(loadedAs)) {
+    asCal = loadedAs;
+    asCalReady = true;
+    uint16_t cRaw = 0;
+    if (asReady && readAs5600Corrected(cRaw)) { asLastRaw = cRaw; asMultiRaw = 0; }
+    say("Da nap bang bu lech tam AS5600 (ascal) tu Flash.");
+  }
   if (preferences.getBytesLength("stream") == sizeof(savedStream) &&
       preferences.getBytes("stream", &savedStream, sizeof(savedStream)) == sizeof(savedStream) &&
       validSavedStream(savedStream)) {
@@ -369,7 +528,9 @@ void startWebPoint() {
 }
 void sendStatus() {
   lastContact = millis();
-  String json; json.reserve(1800);
+  Pose meas;
+  readPose(meas);
+  String json; json.reserve(2100);
   json = "{\"armed\":" + String(armed ? "true" : "false") +
          ",\"halted\":" + String(halted ? "true" : "false") +
          ",\"moving\":" + String(motion.active ? "true" : "false") +
@@ -379,6 +540,7 @@ void sendStatus() {
          ",\"storage\":" + String(storageReady ? "true" : "false") +
          ",\"dirty\":" + String(dirty ? "true" : "false") +
          ",\"base\":" + String(motion.current.base) +
+         ",\"measBase\":" + String(meas.base) +
          ",\"targetBase\":" + String(motion.target().base) +
          ",\"poseRevision\":" + String(poseRevision) +
          ",\"baseMin\":" + String(cfg::BASE_MIN) + ",\"baseMax\":" + String(cfg::BASE_MAX) +
@@ -388,6 +550,7 @@ void sendStatus() {
   for (uint8_t i = 0; i < cfg::SERVO_COUNT; ++i) {
     if (i) json += ',';
     json += "{\"name\":\"" + String(cfg::SERVO_NAME[i]) + "\",\"value\":" + String(motion.current.servo[i], 1) +
+            ",\"meas\":" + String(meas.servo[i], 1) + ",\"mv\":" + String(readMv(i)) +
             ",\"min\":" + String(cfg::MIN_DEG[i]) + ",\"max\":" + String(cfg::MAX_DEG[i]) +
             ",\"target\":" + String(motion.target().servo[i], 1) +
             ",\"channel\":" + String(cfg::CHANNEL[i]) + ",\"start\":" + String(cfg::START_DEG[i]) + "}";
@@ -396,6 +559,8 @@ void sendStatus() {
   server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json; charset=utf-8", json);
 }
+bool runAutoCal(String &reportOut);
+bool runAs5600Cal(String &reportOut);
 void setupWebRoutes() {
   server.on("/", HTTP_GET, []() {
     server.sendHeader("Cache-Control", "no-store");
@@ -561,6 +726,62 @@ void setupWebRoutes() {
     repeatPlayback = (loop == 1); playIndex = 0; playing = true; lastContact = millis();
     startWebPoint(); notice = "Đang playback."; reply(200, "Đang chạy chuỗi.");
   });
+  server.on("/api/calibrate", HTTP_POST, []() {
+    if (!idleRequired()) return;
+    if (!pcaReady) { reply(503, "PCA9685 chưa sẵn sàng."); return; }
+    String rep;
+    const bool ok = runAutoCal(rep);
+    lastContact = millis();
+    notice = rep;
+    reply(ok ? 200 : 422, rep);
+  });
+  server.on("/api/cal-base", HTTP_POST, []() {
+    if (!idleRequired()) return;
+    if (!asReady) { reply(503, "Cảm biến AS5600 chưa sẵn sàng."); return; }
+    String rep;
+    const bool ok = runAs5600Cal(rep);
+    lastContact = millis();
+    notice = rep;
+    reply(ok ? 200 : 422, rep);
+  });
+  server.on("/api/diag", HTTP_GET, []() {
+    String csv; csv.reserve(diagCount * 90 + 4000);
+    csv = "# TEACH_RECORDED (streamCount=" + String(streamCount) + ")\n";
+    csv += "ms,phase,cmdBase,realBase,cmd0,real0,trim0,cmd1,real1,trim1,cmd2,real2,trim2,cmd3,real3,trim3,cmd4,real4\n";
+    if (streamCount > 0) {
+      const uint16_t step = (streamCount > 80) ? (streamCount / 80) : 1;
+      for (uint16_t k = 0; k < streamCount; k += step) {
+        const StreamFrame &f = streamBuf[k];
+        char row[140];
+        snprintf(row, sizeof(row),
+                 "%lu,SAVE,%d,%d,%.1f,%.1f,0.0,%.1f,%.1f,0.0,%.1f,%.1f,0.0,%.1f,%.1f,0.0,%.1f,%.1f\n",
+                 (unsigned long)(k * cfg::STREAM_SAMPLE_MS), f.base, f.base,
+                 f.deciDeg[0] / 10.0f, f.deciDeg[0] / 10.0f,
+                 f.deciDeg[1] / 10.0f, f.deciDeg[1] / 10.0f,
+                 f.deciDeg[2] / 10.0f, f.deciDeg[2] / 10.0f,
+                 f.deciDeg[3] / 10.0f, f.deciDeg[3] / 10.0f,
+                 f.deciDeg[4] / 10.0f, f.deciDeg[4] / 10.0f);
+        csv += row;
+      }
+    }
+    csv += "# REPEAT_PLAYBACK (diagCount=" + String(diagCount) + ")\n";
+    for (uint16_t k = 0; k < diagCount; ++k) {
+      const DiagSample &d = diagBuf[k];
+      char row[140];
+      snprintf(row, sizeof(row),
+               "%lu,REP%u,%d,%d,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f\n",
+               (unsigned long)d.ms, d.modeTag, d.cmdBase, d.realBase,
+               d.cmdD[0] / 10.0f, d.realD[0] / 10.0f, d.trimD[0] / 10.0f,
+               d.cmdD[1] / 10.0f, d.realD[1] / 10.0f, d.trimD[1] / 10.0f,
+               d.cmdD[2] / 10.0f, d.realD[2] / 10.0f, d.trimD[2] / 10.0f,
+               d.cmdD[3] / 10.0f, d.realD[3] / 10.0f, d.trimD[3] / 10.0f,
+               d.cmdD[4] / 10.0f, d.realD[4] / 10.0f);
+      csv += row;
+    }
+    server.sendHeader("Cache-Control", "no-store");
+    server.sendHeader("Content-Disposition", "attachment; filename=\"robotarm_diag.csv\"");
+    server.send(200, "text/csv; charset=utf-8", csv);
+  });
   server.onNotFound([]() { reply(404, "Không tìm thấy đường dẫn."); });
 }
 
@@ -609,8 +830,39 @@ void startStreamRecording() {
   }
   streamCount = 1; streamRecording = true; lastSampleAt = millis();
 }
+bool framesClose(const StreamFrame &a, const StreamFrame &b) {
+  if (abs(int(a.base) - int(b.base)) > 1) return false;
+  for (uint8_t i = 0; i < cfg::SERVO_COUNT; ++i)
+    if (abs(int(a.deciDeg[i]) - int(b.deciDeg[i])) > 6) return false; // 0.6 deg
+  return true;
+}
+// Cat bo doan dung yen o dau/cuoi ban ghi (luc vua giu SAVE va luc tay roi de bam nut).
+void trimIdleEnds() {
+  if (streamCount < 6) return;
+  uint16_t first = 0;
+  while (first + 3 < streamCount && framesClose(streamBuf[first + 1], streamBuf[0])) ++first;
+  uint16_t last = streamCount - 1;
+  while (last > first + 3 && framesClose(streamBuf[last - 1], streamBuf[streamCount - 1])) --last;
+  first = first > 6 ? first - 6 : 0;                          // giu ~0.24 s dung yen de khoi dong em
+  last = (last + 6 < streamCount) ? last + 6 : streamCount - 1;
+  const uint16_t n = last - first + 1;
+  if (first) memmove(streamBuf, streamBuf + first, n * sizeof(StreamFrame));
+  streamCount = n;
+}
 void stopStreamRecording() {
-  streamRecording = false; simplifyAndSplineStream(); blinkSaveLed(3);
+  streamRecording = false;
+  // Them 1 frame tho (khong qua EMA) de diem cuoi dung y vi tri tay vua dat.
+  Pose p;
+  if (streamCount < cfg::MAX_STREAM_FRAMES && readPose(p)) {
+    streamBuf[streamCount].base = int16_t(constrain(p.base, int32_t(-32000), int32_t(32000)));
+    for (uint8_t i = 0; i < cfg::SERVO_COUNT; ++i) {
+      const float v = (i == cfg::SERVO_COUNT - 1) ? applyAutoGrip(p.servo[i]) : p.servo[i];
+      streamBuf[streamCount].deciDeg[i] = int16_t(lroundf(v * 10.0f));
+    }
+    ++streamCount;
+  }
+  trimIdleEnds();
+  simplifyAndSplineStream(); blinkSaveLed(3);
 }
 void serviceStreamRecord() {
   if (mode != TEACH || !streamRecording) return;
@@ -626,7 +878,16 @@ void serviceStreamRecord() {
   }
   if (++streamCount >= cfg::MAX_STREAM_FRAMES) stopStreamRecording();
 }
-void startBtnLeg(uint32_t ms) { waiting = false; motion.start(poseOf(points[playIndex]), ms); lastTick = micros(); }
+void startBtnLeg(uint32_t ms) {
+  waiting = false;
+  const Pose dst = poseOf(points[playIndex]);
+  // Giam dan / reset luong bu cu khi doi diem de khong bi vot lo (overshoot) khi thu tay ve.
+  for (uint8_t i = 0; i + 1 < cfg::SERVO_COUNT; ++i) {
+    if (fabsf(dst.servo[i] - motion.current.servo[i]) > 25.0f) servoTrim[i] = 0.0f;
+    else servoTrim[i] *= 0.5f;
+  }
+  motion.start(dst, ms); lastTick = micros();
+}
 void startSimFollow() {
   if (!pcaReady) return;
   Pose now; motion.current = readPose(now) ? now : initialPose();
@@ -642,11 +903,19 @@ void startStreamPlayback(bool loop) {
     for (uint8_t i = 0; i < cfg::SERVO_COUNT; ++i) lastPWM[i] = 0xFFFF;
     if (!writeServos()) return;
     digitalWrite(cfg::ENABLE_PIN, LOW);
+  } else if (cfg::USE_AS5600 && asReady) {
+    // Dong bo lai vi tri de that tu AS5600 de khong bao gio tich luy sai so giua cac lan REPEAT.
+    pollAs5600();
+    motion.current.base = baseStepsFromAs5600();
   }
   simFollowMode = false; repeatPlayback = loop;
-  Pose first = motion.current; first.base = streamBuf[0].base;
-  for (uint8_t i = 0; i < cfg::SERVO_COUNT; ++i) first.servo[i] = streamBuf[0].deciDeg[i] / 10.0f;
-  motion.start(first, cfg::RETURN_MS); lastTick = micros(); streamPreMove = true; mode = PLAY_STREAM;
+  Pose first = motion.current;
+  first.base = constrain(int32_t(streamBuf[0].base), cfg::BASE_MIN, cfg::BASE_MAX);
+  for (uint8_t i = 0; i < cfg::SERVO_COUNT; ++i)
+    first.servo[i] = constrain(streamBuf[0].deciDeg[i] / 10.0f, float(cfg::MIN_DEG[i]), float(cfg::MAX_DEG[i]));
+  if (!motion.start(first, cfg::RETURN_MS)) return;
+  resetDiagLog();
+  lastTick = micros(); streamPreMove = true; waiting = false; mode = PLAY_STREAM;
 }
 void startBtnPlayback(bool loop) {
   if (streamCount >= 2 && pointCount == 0) { startStreamPlayback(loop); return; }
@@ -658,8 +927,12 @@ void startBtnPlayback(bool loop) {
     for (uint8_t i = 0; i < cfg::SERVO_COUNT; ++i) lastPWM[i] = 0xFFFF;
     if (!writeServos()) return;
     digitalWrite(cfg::ENABLE_PIN, LOW);
+  } else if (cfg::USE_AS5600 && asReady) {
+    pollAs5600();
+    motion.current.base = baseStepsFromAs5600();
   }
   simFollowMode = false; repeatPlayback = loop; playIndex = 0; mode = PLAY;
+  resetDiagLog();
   startBtnLeg(cfg::RETURN_MS);
 }
 void goStartAndTeach() {
@@ -682,6 +955,33 @@ void goStartAndTeach() {
   }
   pointCount = 0; streamCount = 0; disableAllOutputs();
 }
+// He so toc do toi da cho phep cua doan k -> k+1 (1.0 = dung toc do luc day).
+// Kep duoc bo qua: kep tu chay theo toc do rieng, khong lam cham ca canh tay.
+float segmentRateLimit(uint16_t k) {
+  const float segS = cfg::STREAM_SAMPLE_MS / 1000.0f;
+  float lim = cfg::STREAM_PLAY_SPEED;
+  const float vb = fabsf(float(streamBuf[k + 1].base - streamBuf[k].base)) / segS;
+  if (vb > 1e-3f) lim = fminf(lim, float(cfg::BASE_MAX_PPS) / vb);
+  for (uint8_t i = 0; i + 1 < cfg::SERVO_COUNT; ++i) {
+    const float v = fabsf(float(streamBuf[k + 1].deciDeg[i] - streamBuf[k].deciDeg[i])) / 10.0f / segS;
+    if (v > 1e-3f) lim = fminf(lim, cfg::STREAM_MAX_DPS / v);
+  }
+  return lim;
+}
+// Nhin truoc de giam toc tu som truoc doan nhanh va dung em o cuoi (r^2 = r_j^2 + 2*A*d).
+float streamRateTarget() {
+  const float segS = cfg::STREAM_SAMPLE_MS / 1000.0f, A = cfg::STREAM_RATE_ACCEL;
+  float best = cfg::STREAM_PLAY_SPEED;
+  uint16_t k = uint16_t(streamT);
+  for (uint8_t n = 0; k + 1 < streamCount && n <= cfg::STREAM_LOOKAHEAD; ++k, ++n) {
+    const float d = fmaxf(0.0f, float(k) - streamT) * segS;
+    const float r = segmentRateLimit(k);
+    best = fminf(best, sqrtf(r * r + 2.0f * A * d));
+  }
+  const float dEnd = fmaxf(0.0f, float(streamCount - 1) - streamT) * segS;
+  return fminf(best, sqrtf(2.0f * A * dEnd) + 0.03f);
+}
+
 void serviceBtnMotion() {
   if (simFollowMode) {
     if (!motion.live || uint32_t(micros() - lastTick) < cfg::TICK_US) return;
@@ -716,53 +1016,63 @@ void serviceBtnMotion() {
           if (!writeServos()) return;
       }
       if (!motion.active) {
+        if (!waiting) { waiting = true; waitStart = millis(); return; }
+        if (uint32_t(millis() - waitStart) < 300) return;
+        waiting = false;
         streamPreMove = false;
-        for (uint8_t i = 0; i < cfg::SERVO_COUNT; ++i) streamVel[i] = 0.0f;
-        streamBasePos = float(motion.current.base); streamBaseVel = 0.0f;
-        lastTick = micros(); streamPlayStart = millis();
+        streamT = 0.0f; playRate = 0.0f;
+        for (uint8_t i = 0; i < cfg::SERVO_COUNT; ++i) { streamVel[i] = 0.0f; streamTarget[i] = motion.current.servo[i]; }
+        lastTick = micros();
       }
       return;
     }
+    const uint8_t G = cfg::SERVO_COUNT - 1; // kep
+    // 1) Moi tick 2 ms: day thoi gian phat theo he so toc do (giu dung hinh dang quy dao,
+    //    chi lam cham lai o doan tay di qua nhanh), roi buoc de theo tung xung.
     if (uint32_t(micros() - lastTick) >= cfg::TICK_US) {
       lastTick = micros();
-      const uint32_t el = millis() - streamPlayStart, idxS = el / cfg::STREAM_SAMPLE_MS;
-      if (idxS + 1 < streamCount) {
-        const float fS = float(el % cfg::STREAM_SAMPLE_MS) / float(cfg::STREAM_SAMPLE_MS);
-        const float targetB = streamBuf[idxS].base + (streamBuf[idxS + 1].base - streamBuf[idxS].base) * fS;
-        const float dtS = cfg::TICK_US / 1000000.0f, errB = targetB - streamBasePos;
-        const float desV = (errB >= 0 ? 1.0f : -1.0f) * fminf(float(cfg::BASE_MAX_PPS), sqrtf(2.0f * cfg::BASE_MAX_ACCEL * fabsf(errB)));
-        const float dvB = cfg::BASE_MAX_ACCEL * dtS;
-        streamBaseVel += fmaxf(-dvB, fminf(dvB, desV - streamBaseVel));
-        streamBasePos = constrain(streamBasePos + streamBaseVel * dtS, float(cfg::BASE_MIN), float(cfg::BASE_MAX));
-        const int32_t delta = int32_t(lroundf(streamBasePos)) - motion.current.base;
-        if (delta != 0) { motion.current.base += (delta > 0 ? 1 : -1); stepPulse(delta); }
+      const float dtR = cfg::TICK_US / 1000000.0f, segS = cfg::STREAM_SAMPLE_MS / 1000.0f;
+      const float lastIdx = float(streamCount - 1);
+      if (streamT < lastIdx) {
+        playRate = fminf(playRate + cfg::STREAM_RATE_ACCEL * dtR, streamRateTarget());
+        playRate = fmaxf(playRate, 0.03f);
+        streamT = fminf(streamT + playRate * dtR / segS, lastIdx);
       }
+      uint16_t idx = uint16_t(streamT);
+      if (idx > streamCount - 2) idx = streamCount - 2;
+      const float frac = streamT - float(idx);
+      const float tb = streamBuf[idx].base + (streamBuf[idx + 1].base - streamBuf[idx].base) * frac;
+      const int32_t delta = int32_t(lroundf(tb)) - motion.current.base;
+      if (delta != 0) { motion.current.base += (delta > 0 ? 1 : -1); stepPulse(delta); }
+      for (uint8_t i = 0; i < cfg::SERVO_COUNT; ++i)
+        streamTarget[i] = (streamBuf[idx].deciDeg[i] + (streamBuf[idx + 1].deciDeg[i] - streamBuf[idx].deciDeg[i]) * frac) / 10.0f;
     }
+    // 2) Moi 20 ms: 4 khop tay bam thang quy dao (da gioi han toc do o buoc 1), kep chay rieng.
     if (uint32_t(micros() - lastServoWrite) < cfg::SERVO_UPDATE_US) return;
     const float dt = cfg::SERVO_UPDATE_US / 1000000.0f;
-    const uint32_t el = millis() - streamPlayStart, idx = el / cfg::STREAM_SAMPLE_MS;
-    if (idx + 1 >= streamCount) {
-      for (uint8_t i = 0; i < cfg::SERVO_COUNT; ++i) {
-        motion.current.servo[i] = streamBuf[streamCount - 1].deciDeg[i] / 10.0f; streamVel[i] = 0.0f;
-      }
-      if (!writeServos()) return;
+    for (uint8_t i = 0; i < G; ++i)
+      motion.current.servo[i] = constrain(streamTarget[i], float(cfg::MIN_DEG[i]), float(cfg::MAX_DEG[i]));
+    {
+      const float err = streamTarget[G] - motion.current.servo[G];
+      const float desV = (err >= 0 ? 1.0f : -1.0f) * fminf(cfg::GRIPPER_PLAY_DPS, sqrtf(2.0f * cfg::GRIPPER_PLAY_ACCEL * fabsf(err)));
+      const float dv = cfg::GRIPPER_PLAY_ACCEL * dt;
+      streamVel[G] += fmaxf(-dv, fminf(dv, desV - streamVel[G]));
+      motion.current.servo[G] = constrain(motion.current.servo[G] + streamVel[G] * dt, float(cfg::MIN_DEG[G]), float(cfg::MAX_DEG[G]));
+    }
+    if (!writeServos()) return;
+    const bool done = streamT >= float(streamCount - 1) &&
+                      motion.current.base == streamBuf[streamCount - 1].base &&
+                      fabsf(streamTarget[G] - motion.current.servo[G]) < 0.5f;
+    if (done) {
       if (repeatPlayback) {
-        Pose first = motion.current; first.base = streamBuf[0].base;
-        for (uint8_t i = 0; i < cfg::SERVO_COUNT; ++i) first.servo[i] = streamBuf[0].deciDeg[i] / 10.0f;
-        motion.start(first, 2000); lastTick = micros(); streamPreMove = true;
+        Pose first = motion.current;
+        first.base = constrain(int32_t(streamBuf[0].base), cfg::BASE_MIN, cfg::BASE_MAX);
+        for (uint8_t i = 0; i < cfg::SERVO_COUNT; ++i)
+          first.servo[i] = constrain(streamBuf[0].deciDeg[i] / 10.0f, float(cfg::MIN_DEG[i]), float(cfg::MAX_DEG[i]));
+        if (motion.start(first, 2500)) { lastTick = micros(); streamPreMove = true; waiting = false; }
+        else mode = HOLD;
       } else mode = HOLD;
-      return;
     }
-    const float frac = float(el % cfg::STREAM_SAMPLE_MS) / float(cfg::STREAM_SAMPLE_MS);
-    for (uint8_t i = 0; i < cfg::SERVO_COUNT; ++i) {
-      const float target = (streamBuf[idx].deciDeg[i] + (streamBuf[idx + 1].deciDeg[i] - streamBuf[idx].deciDeg[i]) * frac) / 10.0f;
-      const float err = target - motion.current.servo[i];
-      const float desV = (err >= 0 ? 1.0f : -1.0f) * fminf(cfg::STREAM_MAX_DPS, sqrtf(2.0f * cfg::STREAM_MAX_ACCEL * fabsf(err)));
-      const float dv = cfg::STREAM_MAX_ACCEL * dt;
-      streamVel[i] += fmaxf(-dv, fminf(dv, desV - streamVel[i]));
-      motion.current.servo[i] = constrain(motion.current.servo[i] + streamVel[i] * dt, float(cfg::MIN_DEG[i]), float(cfg::MAX_DEG[i]));
-    }
-    writeServos();
   }
 }
 
@@ -919,6 +1229,207 @@ void serviceStaWifi() {
   }
 }
 
+bool runAutoCal(String &reportOut) {
+  if (!pcaReady) { reportOut = "LOI: PCA9685 chua san sang!"; say(reportOut.c_str()); return false; }
+  inAutoCal = true;
+  disableAllOutputs();
+  say("=== BAT DAU TU DONG HIEU CHINH 5 BIEN TRO SERVO ===");
+  say("Giu vung tay robot, khong cham vao cac khop trong ~10 giay...");
+  PotCal nc = potCal;
+  Pose pA, pB; pA.base = 0; pB.base = 0;
+  for (uint8_t s = 0; s < cfg::SERVO_COUNT; ++s) {
+    nc.degA[s] = cfg::CAL_DEG_A[s];
+    nc.degB[s] = cfg::CAL_DEG_B[s];
+    pA.servo[s] = float(nc.degA[s]);
+    pB.servo[s] = float(nc.degB[s]);
+  }
+  auto glideTo = [&](const Pose &dst) {
+    motion.start(dst, 2500);
+    lastTick = micros();
+    while (motion.active) {
+      if (uint32_t(micros() - lastTick) >= cfg::TICK_US) {
+        lastTick = micros();
+        motion.advance();
+        if (!motion.active || uint32_t(micros() - lastServoWrite) >= cfg::SERVO_UPDATE_US) writeServos();
+      }
+      delay(1);
+    }
+    writeServos();
+    delay(1200);
+  };
+  Pose now;
+  motion.current = readPose(now) ? now : initialPose();
+  motion.current.base = 0;
+  for (uint8_t s = 0; s < cfg::SERVO_COUNT; ++s) lastPWM[s] = 0xFFFF;
+  writeServos();
+
+  say("1/2: Di chuyen toi diem A...");
+  glideTo(pA);
+  for (uint8_t s = 0; s < cfg::SERVO_COUNT; ++s) {
+    uint32_t acc = 0;
+    for (uint8_t k = 0; k < 4; ++k) { acc += readMv(s); delay(15); }
+    nc.mvA[s] = uint16_t(acc / 4);
+  }
+  say("2/2: Di chuyen toi diem B...");
+  glideTo(pB);
+  for (uint8_t s = 0; s < cfg::SERVO_COUNT; ++s) {
+    uint32_t acc = 0;
+    for (uint8_t k = 0; k < 4; ++k) { acc += readMv(s); delay(15); }
+    nc.mvB[s] = uint16_t(acc / 4);
+  }
+  glideTo(initialPose());
+  disableAllOutputs();
+  inAutoCal = false;
+
+  bool allOk = true;
+  String badList;
+  for (uint8_t s = 0; s < cfg::SERVO_COUNT; ++s) {
+    const int diff = abs(int(nc.mvB[s]) - int(nc.mvA[s]));
+    char buf[96];
+    snprintf(buf, sizeof(buf), "  Khop %u (%s): %d deg = %u mV | %d deg = %u mV %s",
+             s, cfg::SERVO_NAME[s], nc.degA[s], nc.mvA[s], nc.degB[s], nc.mvB[s],
+             diff >= 80 ? "[OK]" : "[LOI: bien tro khong doi ap!]");
+    say(buf);
+    if (diff < 80) {
+      allOk = false;
+      if (badList.length()) badList += ", ";
+      badList += cfg::SERVO_NAME[s];
+    }
+  }
+  if (!allOk) {
+    reportOut = "Hiệu chỉnh thất bại (lỏng/đứt dây biến trở hoặc chưa bật nguồn servo): " + badList;
+    say(reportOut.c_str());
+    return false;
+  }
+  nc.checksum = potCalChecksum(nc);
+  potCal = nc;
+  if (storageReady) preferences.putBytes("potcal", &potCal, sizeof(PotCal));
+  say("DA LUU HIEU CHINH VAO FLASH! Bay gio test Teach & Playback se cuc chuan.");
+  char summary[220];
+  snprintf(summary, sizeof(summary),
+           "Đã hiệu chỉnh & lưu Flash! mV(A→B): Vai %u→%u | Khuỷu %u→%u | Cổ gập %u→%u | Cổ xoay %u→%u | Kẹp %u→%u",
+           nc.mvA[0], nc.mvB[0], nc.mvA[1], nc.mvB[1], nc.mvA[2], nc.mvB[2],
+           nc.mvA[3], nc.mvB[3], nc.mvA[4], nc.mvB[4]);
+  reportOut = summary;
+  return true;
+}
+void runAutoCal() { String ignored; runAutoCal(ignored); }
+
+bool runAs5600Cal(String &reportOut) {
+  if (!cfg::USE_AS5600 || !asReady) { reportOut = "Lỗi: AS5600 chưa sẵn sàng."; return false; }
+  inAutoCal = true;
+  disableAllOutputs();
+  digitalWrite(cfg::ENABLE_PIN, LOW);
+  delay(150);
+
+  const int N = int(lroundf(cfg::STEP_PULSES_PER_REV)); // 200 buoc = 1 vong truc motor (80 deg de)
+  static uint16_t raws[205];
+  static int32_t unw[205];
+  if (N > 200 || !readAs5600Raw(raws[0])) {
+    digitalWrite(cfg::ENABLE_PIN, HIGH); inAutoCal = false;
+    reportOut = "Lỗi đọc AS5600."; return false;
+  }
+  unw[0] = raws[0];
+  for (int k = 1; k <= N; ++k) {
+    stepPulse(1);
+    delay(12); // ~83 pps, quay em khong truot buoc
+    uint16_t r = 0;
+    if (!readAs5600Raw(r)) {
+      digitalWrite(cfg::ENABLE_PIN, HIGH); inAutoCal = false;
+      reportOut = "Lỗi I2C khi đang đọc AS5600."; return false;
+    }
+    int16_t diff = int16_t(r) - int16_t(raws[k - 1]);
+    if (diff > 2048) diff -= 4096; else if (diff < -2048) diff += 4096;
+    raws[k] = r;
+    unw[k] = unw[k - 1] + diff;
+  }
+  // Quay tra lai dung vi tri ban dau (-N buoc)
+  delay(150);
+  for (int k = 0; k < N; ++k) { stepPulse(-1); delay(12); }
+  digitalWrite(cfg::ENABLE_PIN, HIGH);
+  inAutoCal = false;
+
+  const int32_t totalSpan = unw[N] - unw[0];
+  if (abs(totalSpan) < 3400 || abs(totalSpan) > 4800) {
+    char msg[120];
+    snprintf(msg, sizeof(msg), "Hiệu chỉnh AS5600 thất bại (độ quay đo được %ld/4096). Kiểm tra nguồn Stepper hoặc nam châm.", (long)totalSpan);
+    reportOut = msg; say(msg); return false;
+  }
+  const float dirSign = (totalSpan >= 0) ? 1.0f : -1.0f;
+  int32_t binSum[AS_LUT_SIZE] = {};
+  uint16_t binCnt[AS_LUT_SIZE] = {};
+  int32_t meanSum = 0;
+  static int16_t errAt[205];
+  for (int k = 0; k < N; ++k) {
+    const float ideal = float(unw[0]) + dirSign * float(k) * 4096.0f / float(N);
+    errAt[k] = int16_t(lroundf(ideal - float(unw[k])));
+    meanSum += errAt[k];
+  }
+  const int16_t meanErr = int16_t(lroundf(float(meanSum) / float(N)));
+  int16_t maxAbsRaw = 0;
+  for (int k = 0; k < N; ++k) {
+    const int16_t e = errAt[k] - meanErr;
+    if (abs(e) > maxAbsRaw) maxAbsRaw = abs(e);
+    const uint8_t b = uint8_t((raws[k] * AS_LUT_SIZE) / 4096) & (AS_LUT_SIZE - 1);
+    binSum[b] += e; ++binCnt[b];
+  }
+  As5600Cal nc;
+  for (uint8_t b = 0; b < AS_LUT_SIZE; ++b) {
+    if (binCnt[b] > 0) nc.errRaw[b] = int16_t(lroundf(float(binSum[b]) / float(binCnt[b])));
+    else {
+      uint8_t p = (b + AS_LUT_SIZE - 1) & (AS_LUT_SIZE - 1), q = (b + 1) & (AS_LUT_SIZE - 1);
+      while (!binCnt[p] && p != b) p = (p + AS_LUT_SIZE - 1) & (AS_LUT_SIZE - 1);
+      while (!binCnt[q] && q != b) q = (q + 1) & (AS_LUT_SIZE - 1);
+      nc.errRaw[b] = int16_t(((binCnt[p] ? binSum[p] / int32_t(binCnt[p]) : 0) +
+                              (binCnt[q] ? binSum[q] / int32_t(binCnt[q]) : 0)) / 2);
+    }
+  }
+  nc.checksum = asCalChecksum(nc);
+  if (!validAsCal(nc)) { reportOut = "Sai số nam châm quá lớn (>90°), cần chỉnh lại nam châm cơ khí."; return false; }
+  asCal = nc; asCalReady = true;
+  if (storageReady) preferences.putBytes("ascal", &asCal, sizeof(As5600Cal));
+  uint16_t cRaw = 0;
+  if (readAs5600Corrected(cRaw)) { asLastRaw = cRaw; asMultiRaw = 0; }
+
+  const float maxSteps = float(maxAbsRaw) * cfg::STEP_PULSES_PER_REV / 4096.0f;
+  char msg[160];
+  snprintf(msg, sizeof(msg), "Đã hiệu chỉnh AS5600 & lưu Flash! Khử sóng lệch tâm ±%.1f xung (±%.1f°).",
+           maxSteps, maxSteps * 0.4f);
+  reportOut = msg; say(msg);
+  return true;
+}
+
+void handleSerial() {
+  if (Serial.available()) {
+    String cmd = Serial.readStringUntil('\n');
+    cmd.trim(); cmd.toLowerCase();
+    if (cmd == "cal") runAutoCal();
+    else if (cmd == "calbase") { String r; runAs5600Cal(r); }
+    else if (cmd == "raw") { debugRaw = !debugRaw; say(debugRaw ? "Bat in truc tiep mV/goc (go 'raw' de tat)." : "Tat in truc tiep."); }
+    else if (cmd == "zero") {
+      if (asReady) { uint16_t r = 0; if (readAs5600Corrected(r)) { asLastRaw = r; asMultiRaw = 0; say("Da dat moc AS5600 = 0."); } }
+      else say("AS5600 chua san sang.");
+    } else if (cmd == "clearcal") {
+      if (storageReady) { preferences.remove("potcal"); preferences.remove("ascal"); }
+      asCalReady = false;
+      initDefaultPotCal();
+      say("Da xoa hieu chinh Flash (potcal + ascal) -> quay ve mac dinh.");
+    } else if (cmd.length()) {
+      say("Lenh ho tro: cal (tu hieu chinh 5 servo) | raw (xem goc/mV) | zero (moc 0 de) | clearcal");
+    }
+  }
+  if (debugRaw && uint32_t(millis() - lastRawPrint) >= 500) {
+    lastRawPrint = millis();
+    Pose p; readPose(p);
+    char line[140];
+    snprintf(line, sizeof(line), "Base:%ld step (%.1f deg) | S0:%.1f(%umV) S1:%.1f(%umV) S2:%.1f(%umV) S3:%.1f(%umV) S4:%.1f(%umV)",
+             (long)p.base, p.base * 0.4f,
+             p.servo[0], readMv(0), p.servo[1], readMv(1), p.servo[2], readMv(2),
+             p.servo[3], readMv(3), p.servo[4], readMv(4));
+    say(line);
+  }
+}
+
 void setup() {
   Serial.begin(115200);
   snprintf(topicState, sizeof(topicState), "robotarm/%s/state", cfg::MQTT_ROOM);
@@ -960,7 +1471,8 @@ void setup() {
 }
 
 void loop() {
-  if (!webOwner) pollAs5600();
+  handleSerial();
+  pollAs5600();
   updateModeSwitch();
   serviceStaWifi();
   ensureMqtt();
@@ -977,6 +1489,8 @@ void loop() {
     handleButtons();
     serviceStreamRecord();
     serviceBtnMotion();
+    updateMvClosedLoop();
+    sampleDiagLog();
   }
   publishState();
   updateLeds();

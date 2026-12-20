@@ -62,7 +62,7 @@ struct StreamFrame {
   int16_t deciDeg[cfg::SERVO_COUNT] = {}; // Goc x 10 (vd: 90.5 deg = 905)
 };
 
-constexpr uint16_t MAX_SAVED_KF = 80;
+constexpr uint16_t MAX_SAVED_KF = 220;
 struct SavedStream {
   uint32_t magic = 0x5354524D;
   uint32_t version = 1;
@@ -86,5 +86,27 @@ inline bool validSavedStream(const SavedStream &s) {
   if (s.kfCount < 2 || s.kfCount > MAX_SAVED_KF) return false;
   if (s.kfIdx[0] != 0 || s.kfIdx[s.kfCount - 1] != s.totalFrames - 1) return false;
   for (uint16_t i = 1; i < s.kfCount; ++i) if (s.kfIdx[i] <= s.kfIdx[i - 1]) return false;
+  return true;
+}
+
+constexpr uint8_t AS_LUT_SIZE = 32;
+struct As5600Cal {
+  uint32_t magic = 0x4153434C; // "ASCL"
+  uint32_t version = 1;
+  int16_t errRaw[AS_LUT_SIZE] = {}; // Bu sai so lech tam (don vi raw 0..4095)
+  uint32_t checksum = 0;
+};
+
+inline uint32_t asCalChecksum(const As5600Cal &c) {
+  const uint8_t *b = reinterpret_cast<const uint8_t *>(&c);
+  uint32_t h = 2166136261UL;
+  for (size_t i = 0; i < offsetof(As5600Cal, checksum); ++i) h = (h ^ b[i]) * 16777619UL;
+  return h;
+}
+
+inline bool validAsCal(const As5600Cal &c) {
+  if (c.magic != 0x4153434C || c.version != 1 || c.checksum != asCalChecksum(c)) return false;
+  for (uint8_t i = 0; i < AS_LUT_SIZE; ++i)
+    if (abs(int(c.errRaw[i])) > 1024) return false;
   return true;
 }

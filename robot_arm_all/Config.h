@@ -27,8 +27,8 @@ constexpr uint8_t CHANNEL[SERVO_COUNT] = {0, 1, 2, 3, 4};
 constexpr char const *SERVO_NAME[SERVO_COUNT] = {
     "Vai", "Khuỷu", "Cổ tay gập", "Cổ tay xoay", "Kẹp"};
 
-constexpr int16_t MIN_DEG[SERVO_COUNT] = {0, 0, 0, 0, 0};
-constexpr int16_t MAX_DEG[SERVO_COUNT] = {180, 180, 180, 180, 180};
+constexpr int16_t MIN_DEG[SERVO_COUNT] = {0, 0, 0, 0, 10};
+constexpr int16_t MAX_DEG[SERVO_COUNT] = {180, 180, 180, 180, 160};
 constexpr int16_t START_DEG[SERVO_COUNT] = {60, 120, 120, 90, 90};
 constexpr bool REVERSE_SERVO[SERVO_COUNT] = {false, false, false, false, false};
 constexpr uint16_t MIN_US[SERVO_COUNT] = {500, 500, 500, 500, 500};
@@ -45,21 +45,21 @@ constexpr bool AS5600_REVERSE = false;
 constexpr int32_t BASE_MIN = -900, BASE_MAX = 900;
 constexpr uint32_t TICK_US = 2000;
 constexpr uint32_t SERVO_UPDATE_US = 20000; // 50 Hz chong rung PCA9685
-constexpr uint16_t BASE_MAX_PPS = 120;
-constexpr uint16_t BASE_MAX_ACCEL = 180;
-constexpr uint16_t SERVO_MAX_DPS = 32;
-constexpr uint16_t SERVO_MAX_ACCEL = 45;
-constexpr uint16_t SERVO_MAX_US_PER_SEC = 380;
+constexpr uint16_t BASE_MAX_PPS = 90;
+constexpr uint16_t BASE_MAX_ACCEL = 120;
+constexpr uint16_t SERVO_MAX_DPS = 45;
+constexpr uint16_t SERVO_MAX_ACCEL = 75;
+constexpr uint16_t SERVO_MAX_US_PER_SEC = 520;
 constexpr uint16_t MAX_POINTS = 60;
 constexpr uint32_t MIN_MOVE_MS = 500, MAX_MOVE_MS = 30000, MAX_HOLD_MS = 30000;
 constexpr uint32_t LINK_TIMEOUT_MS = 15000;
 
 // 5 bien tro servo (ADC1): D34, D35, D32, D33, VP(36).
 constexpr uint8_t POT_PIN[SERVO_COUNT] = {34, 35, 32, 33, 36};
-constexpr int16_t CAL_DEG_A[SERVO_COUNT] = {30,   60,   30,   30,   10};
-constexpr int16_t CAL_DEG_B[SERVO_COUNT] = {120,  150,  150,  150,  180};
-constexpr uint16_t CAL_MV_A[SERVO_COUNT] = {600,  950,  2500, 600,  3090};
-constexpr uint16_t CAL_MV_B[SERVO_COUNT] = {1710, 2080, 1320, 2580, 1110};
+constexpr int16_t CAL_DEG_A[SERVO_COUNT] = {30,   60,   30,   30,   15};
+constexpr int16_t CAL_DEG_B[SERVO_COUNT] = {120,  150,  150,  150,  155};
+constexpr uint16_t CAL_MV_A[SERVO_COUNT] = {590,  940,  2494, 653,  3079};
+constexpr uint16_t CAL_MV_B[SERVO_COUNT] = {1715, 2072, 1327, 2482, 1675};
 constexpr uint16_t POT_MV_MIN = 15, POT_MV_MAX = 3280;
 constexpr uint8_t POT_SAMPLES = 12;
 
@@ -71,16 +71,29 @@ constexpr uint32_t LONG_PRESS_MS = 1500, DEBOUNCE_MS = 30, SAVE_LED_MS = 400;
 // Thoi gian & ghi lien tuc (RDP + Catmull-Rom Spline + Auto-Grip).
 constexpr uint32_t DEFAULT_MOVE_MS = 2500, DEFAULT_HOLD_MS = 500;
 constexpr uint32_t RETURN_MS = 3500, RETURN_START_MS = 3500, ARM_RETURN_MS = 2800;
-constexpr uint16_t MAX_STREAM_FRAMES = 400;
-constexpr uint32_t STREAM_SAMPLE_MS = 80;
-constexpr float STREAM_EMA_ALPHA = 0.18f;
-constexpr uint8_t STREAM_SMOOTH_PASSES = 6;
-constexpr float RDP_EPSILON_DEG = 4.5f;
-constexpr float STREAM_MAX_DPS = 38.0f;
-constexpr float STREAM_MAX_ACCEL = 50.0f;
+constexpr uint16_t MAX_STREAM_FRAMES = 2400;  // 2400 x 40ms = 96 giay ghi lien tuc (~28 KB RAM)
+constexpr uint32_t STREAM_SAMPLE_MS = 40;     // 25 Hz: bat tron ven hanh dong nhanh
+constexpr float STREAM_EMA_ALPHA = 0.70f;     // Tre cuc thap (~55ms) de khong mat dong tac nhanh
+constexpr uint8_t STREAM_SMOOTH_PASSES = 1;   // 1 luot lam phang nhe, giu nguyen dinh goc nhanh
+constexpr float RDP_EPSILON_DEG = 1.5f;
+constexpr float STREAM_MAX_DPS = 52.0f;
+constexpr float STREAM_MAX_ACCEL = 80.0f;
+// Phat lai ghi lien tuc: giu dung hinh dang duong di, chi tu cham lai o doan tay di qua nhanh.
+constexpr float STREAM_PLAY_SPEED = 1.0f;   // 1.0 = dung toc do luc day; 0.7 = cham hon 30%
+constexpr float STREAM_RATE_ACCEL = 3.0f;   // Do muot khi tang/giam toc (1/s)
+constexpr uint8_t STREAM_LOOKAHEAD = 30;    // 30 x 40ms = nhin truoc 1.2s de giam toc som
+constexpr float GRIPPER_PLAY_DPS = 120.0f;  // Toc do rieng cua kep khi phat lai
+constexpr float GRIPPER_PLAY_ACCEL = 400.0f;
 
 constexpr bool GRIPPER_AUTO_CLOSE = true;
-constexpr int16_t GRIPPER_CLOSE_THRESHOLD = 100;
-constexpr int16_t GRIPPER_CLOSED_DEG = 180;
+constexpr int16_t GRIPPER_CLOSE_THRESHOLD = 120;
+constexpr int16_t GRIPPER_CLOSED_DEG = 155;
+// Vong kin bu dien ap mV (chong vong trong luc & lech goc cho 4 khop tay, bo qua kep).
+constexpr bool ENABLE_MV_CLOSED_LOOP = true;
+constexpr uint16_t MV_DEADBAND = 18;         // +-18 mV (~1.2 deg) khong bu de chong rung
+constexpr uint32_t MV_TRIM_INTERVAL_MS = 60; // Cap nhat bu ~16 Hz
+constexpr float MV_TRIM_GAIN = 0.18f;        // He so bu em
+constexpr float MV_TRIM_MAX_STEP = 0.6f;     // Toi da 0.6 deg moi 60ms
+constexpr float MV_TRIM_MAX_DEG = 12.0f;     // Gioi han bu an toan +-12 deg
 constexpr uint32_t CALIBRATION_VERSION = 4;
 }
