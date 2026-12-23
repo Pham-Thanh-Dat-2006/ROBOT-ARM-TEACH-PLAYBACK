@@ -47,9 +47,9 @@ constexpr uint32_t TICK_US = 2000;
 constexpr uint32_t SERVO_UPDATE_US = 20000; // 50 Hz chong rung PCA9685
 constexpr uint16_t BASE_MAX_PPS = 90;
 constexpr uint16_t BASE_MAX_ACCEL = 120;
-constexpr uint16_t SERVO_MAX_DPS = 45;
-constexpr uint16_t SERVO_MAX_ACCEL = 75;
-constexpr uint16_t SERVO_MAX_US_PER_SEC = 520;
+constexpr uint16_t SERVO_MAX_DPS = 38;
+constexpr uint16_t SERVO_MAX_ACCEL = 50;
+constexpr uint16_t SERVO_MAX_US_PER_SEC = 440;
 constexpr uint16_t MAX_POINTS = 60;
 constexpr uint32_t MIN_MOVE_MS = 500, MAX_MOVE_MS = 30000, MAX_HOLD_MS = 30000;
 constexpr uint32_t LINK_TIMEOUT_MS = 15000;

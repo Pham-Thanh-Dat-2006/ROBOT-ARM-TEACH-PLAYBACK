@@ -617,6 +617,13 @@ void setupWebRoutes() {
     if (motion.active || playing) { reply(409, "Robot đang chạy chuỗi."); return; }
     long mask;
     if (!numberArg("mask", 1, (1L << (cfg::SERVO_COUNT + 1)) - 1, mask)) { reply(400, "Chưa chọn khớp."); return; }
+    if (server.arg("brake") == "1") {
+      motion.brakeMask(uint32_t(mask));
+      ++poseRevision;
+      lastContact = millis();
+      reply(200, "OK");
+      return;
+    }
     Pose target = motion.target();
     for (uint8_t axis = 0; axis <= cfg::SERVO_COUNT; ++axis) {
       if (!(mask & (1L << axis))) continue;

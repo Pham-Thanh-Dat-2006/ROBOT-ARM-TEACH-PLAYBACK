@@ -65,12 +65,28 @@ class Motion {
   void advanceLive() {
     if (!live) return;
     const float dt = cfg::TICK_US / 1000000.0f;
-    bool moving = track(basePos, baseVel, float(liveTo.base), cfg::BASE_MAX_PPS, cfg::BASE_MAX_ACCEL, dt);
+    // Dong bo thoi gian hoan thanh giua ca De xoay (Stepper) va 5 khop Servo
+    // de duong di theo truc X / Y / Z thang nhat (khong bi vong cung).
+    const float baseErr = fabsf(float(liveTo.base) - basePos);
+    float maxTime = baseErr / float(cfg::BASE_MAX_PPS);
+    float baseDps[cfg::SERVO_COUNT];
+    for (uint8_t i = 0; i < cfg::SERVO_COUNT; ++i) {
+      baseDps[i] = fminf(cfg::SERVO_MAX_DPS,
+          cfg::SERVO_MAX_US_PER_SEC * 180.0f / (cfg::MAX_US[i] - cfg::MIN_US[i]));
+      const float t = fabsf(liveTo.servo[i] - current.servo[i]) / baseDps[i];
+      if (t > maxTime) maxTime = t;
+    }
+    const float baseRatio = (maxTime > 0.01f) ? fmaxf(0.15f, (baseErr / float(cfg::BASE_MAX_PPS)) / maxTime) : 1.0f;
+    bool moving = track(basePos, baseVel, float(liveTo.base),
+                        float(cfg::BASE_MAX_PPS) * baseRatio,
+                        float(cfg::BASE_MAX_ACCEL) * fmaxf(0.25f, baseRatio), dt);
     current.base = int32_t(lroundf(basePos));
     for (uint8_t i = 0; i < cfg::SERVO_COUNT; ++i) {
-      const float maxDps = fminf(cfg::SERVO_MAX_DPS,
-          cfg::SERVO_MAX_US_PER_SEC * 180.0f / (cfg::MAX_US[i] - cfg::MIN_US[i]));
-      if (track(current.servo[i], servoVel[i], liveTo.servo[i], maxDps, cfg::SERVO_MAX_ACCEL, dt)) moving = true;
+      const float e = fabsf(liveTo.servo[i] - current.servo[i]);
+      const float ratio = (maxTime > 0.01f) ? fmaxf(0.15f, (e / baseDps[i]) / maxTime) : 1.0f;
+      const float acc = cfg::SERVO_MAX_ACCEL * fmaxf(0.25f, ratio);
+      if (track(current.servo[i], servoVel[i], liveTo.servo[i], baseDps[i] * ratio, acc, dt))
+        moving = true;
     }
     if (!moving) live = false;
   }
@@ -120,15 +136,36 @@ class Motion {
   }
 
   void stop() { active = false; live = false; }
+  // Phanh muot ngay tai vi tri hien tai khi nguoi dung tha nut giu tren Web.
+  void brakeMask(uint32_t mask) {
+    if (!live) return;
+    if (mask & 1U) {
+      int32_t stopB = int32_t(lroundf(basePos + baseVel * 0.06f));
+      if (stopB < cfg::BASE_MIN) stopB = cfg::BASE_MIN;
+      if (stopB > cfg::BASE_MAX) stopB = cfg::BASE_MAX;
+      liveTo.base = stopB;
+    }
+    for (uint8_t i = 0; i < cfg::SERVO_COUNT; ++i) {
+      if (!(mask & (1U << (i + 1)))) continue;
+      float stopS = current.servo[i] + servoVel[i] * 0.08f;
+      if (stopS < cfg::MIN_DEG[i]) stopS = cfg::MIN_DEG[i];
+      if (stopS > cfg::MAX_DEG[i]) stopS = cfg::MAX_DEG[i];
+      liveTo.servo[i] = stopS;
+    }
+  }
   const Pose &target() const { return active ? to : (live ? liveTo : current); }
   uint32_t durationMs() const { return ticks * cfg::TICK_US / 1000; }
 
  private:
-  // Bam muc tieu 1 truc: tang toc co gioi han, phanh kip de dung dung muc tieu.
+  // Bam muc tieu 1 truc: tang toc co gioi han, giam toc muot (bo dem tuyen tinh gan dich
+  // de khong bi khuc-dung giua cac goi tin Web 65-80ms).
   static bool track(float &pos, float &vel, float target, float vmax, float amax, float dt) {
     const float err = target - pos;
-    if (fabsf(err) < 0.01f && fabsf(vel) <= amax * dt) { pos = target; vel = 0; return false; }
-    const float desired = (err > 0 ? 1.0f : -1.0f) * fminf(vmax, sqrtf(2.0f * amax * fabsf(err)));
+    const float absErr = fabsf(err);
+    if (absErr < 0.02f && fabsf(vel) <= amax * dt + 0.2f) { pos = target; vel = 0; return false; }
+    const float brakeVel = sqrtf(2.0f * amax * absErr);
+    const float smoothVel = absErr * 4.2f;
+    const float desired = (err > 0 ? 1.0f : -1.0f) * fminf(vmax, fminf(brakeVel, smoothVel));
     const float limit = amax * dt;
     vel += fmaxf(-limit, fminf(limit, desired - vel));
     const float next = pos + vel * dt;

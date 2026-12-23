@@ -71,10 +71,16 @@ details.tools summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--
 details.tools .row{margin-top:8px}
 
 /* Tabs */
-.tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:0 0 10px}
-.tab-btn{min-height:40px;border-radius:11px;font-size:14px;background:var(--surface);color:var(--muted)}
+.tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:0 0 10px}
+.tab-btn{min-height:40px;border-radius:11px;font-size:13.5px;padding:6px 4px;background:var(--surface);color:var(--muted)}
 .tab-btn.active{background:var(--accent);color:#fff;border-color:var(--accent)}
 .hidden{display:none!important}
+
+/* XYZ tab */
+.xyz-hud{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-bottom:9px}
+.xyz-form{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:8px}
+.xyz-field label{display:block;font-size:11px;font-weight:700;color:var(--muted);margin-bottom:3px;text-align:center}
+.xyz-warn{font-size:12px;font-weight:600;color:var(--danger);min-height:17px;margin:0 0 6px;text-align:center}
 
 /* Live 6-axis telemetry strip */
 .hud-grid{
@@ -99,18 +105,20 @@ details.tools .row{margin-top:8px}
 }
 .pad-title{font-size:12px;font-weight:700;color:var(--muted);text-align:center;margin:0 0 7px;text-transform:uppercase;letter-spacing:.03em}
 .dpad{display:grid;grid-template-columns:1fr 1fr 1fr;grid-template-rows:repeat(3,52px);gap:5px}
-.dpad .jog{min-height:0;padding:4px;font-size:12.5px;line-height:1.15;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.dpad .jog,.dpad .jog-xyz{min-height:0;padding:4px;font-size:12.5px;line-height:1.15;display:flex;flex-direction:column;align-items:center;justify-content:center}
 .dpad .mid{background:transparent;border:none;color:var(--muted);font-size:11px;display:flex;align-items:center;justify-content:center;pointer-events:none}
 .pair-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .pair-col{display:grid;grid-template-rows:1fr 1fr;gap:6px}
-.pair-col .jog{min-height:78px;padding:6px 4px;font-size:13px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
+.pair-col .jog,.pair-col .jog-xyz{min-height:78px;padding:6px 4px;font-size:13px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
 
-.jog{
+.jog,.jog-xyz{
   user-select:none;-webkit-user-select:none;touch-action:none;
   background:#fff;border:1.5px solid #bfd0c6;color:var(--text);
 }
-.jog.holding{background:var(--accent)!important;color:#fff!important;border-color:var(--accent)!important;transform:scale(.96)}
-.jog em{font-style:normal;font-size:17px;line-height:1}
+.jog.holding,.jog-xyz.holding{background:var(--accent)!important;color:#fff!important;border-color:var(--accent)!important;transform:scale(.96)}
+.jog em,.jog-xyz em{font-style:normal;font-size:17px;line-height:1}
+.pitch-btn{min-height:34px;padding:5px 6px;font-size:12.5px;border-radius:9px}
+.pitch-btn.active{background:var(--accent-soft);border-color:var(--accent);color:#0f4c46}
 
 .bottom-pad{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .roll-row{display:grid;grid-template-columns:1fr 1fr;gap:6px}
@@ -205,8 +213,9 @@ button.stop:hover:not(:disabled){background:#a81818}
 </section>
 
 <div class="tabs">
-  <button id="tabPad" class="tab-btn active" type="button">Tay cầm nhanh</button>
-  <button id="tabSliders" class="tab-btn" type="button">Thanh trượt chi tiết</button>
+  <button id="tabPad" class="tab-btn active" type="button">Tay cầm</button>
+  <button id="tabXyz" class="tab-btn" type="button">Tọa độ XYZ</button>
+  <button id="tabSliders" class="tab-btn" type="button">Thanh trượt</button>
 </div>
 
 <!-- TAB 1: TAY CAM NHANH 1 MAN HINH -->
@@ -231,13 +240,13 @@ button.stop:hover:not(:disabled){background:#a81818}
       <p class="pad-title">Đế xoay &amp; Vai (nhấn giữ)</p>
       <div class="dpad">
         <div></div>
-        <button class="jog" data-ax="1" data-dir="1" type="button"><em>▲</em>Vai ＋</button>
+        <button class="jog" data-ax="1" data-dir="-1" type="button"><em>▲</em>Vai lên</button>
         <div></div>
         <button class="jog" data-ax="0" data-dir="-1" type="button"><em>◀</em>Trái</button>
         <div class="mid">Giữ nút</div>
         <button class="jog" data-ax="0" data-dir="1" type="button"><em>▶</em>Phải</button>
         <div></div>
-        <button class="jog" data-ax="1" data-dir="-1" type="button"><em>▼</em>Vai −</button>
+        <button class="jog" data-ax="1" data-dir="1" type="button"><em>▼</em>Vai xuống</button>
         <div></div>
       </div>
     </div>
@@ -246,12 +255,12 @@ button.stop:hover:not(:disabled){background:#a81818}
       <p class="pad-title">Khuỷu &amp; Cổ tay gập (nhấn giữ)</p>
       <div class="pair-grid">
         <div class="pair-col">
-          <button class="jog" data-ax="2" data-dir="1" type="button"><em>▲</em>Khuỷu ＋</button>
-          <button class="jog" data-ax="2" data-dir="-1" type="button"><em>▼</em>Khuỷu −</button>
+          <button class="jog" data-ax="2" data-dir="1" type="button"><em>▲</em>Khuỷu lên</button>
+          <button class="jog" data-ax="2" data-dir="-1" type="button"><em>▼</em>Khuỷu xuống</button>
         </div>
         <div class="pair-col">
-          <button class="jog" data-ax="3" data-dir="1" type="button"><em>▲</em>Cổ gập ＋</button>
-          <button class="jog" data-ax="3" data-dir="-1" type="button"><em>▼</em>Cổ gập −</button>
+          <button class="jog" data-ax="3" data-dir="-1" type="button"><em>▲</em>Cổ lên</button>
+          <button class="jog" data-ax="3" data-dir="1" type="button"><em>▼</em>Cổ xuống</button>
         </div>
       </div>
     </div>
@@ -275,7 +284,80 @@ button.stop:hover:not(:disabled){background:#a81818}
   </div>
 </section>
 
-<!-- TAB 2: THANH TRUOT CHI TIET -->
+<!-- TAB 2: DIEU KHIEN TOA DO XYZ (DONG HOC NGHICH IK) -->
+<section class="card hidden" id="panelXyz">
+  <div class="xyz-hud">
+    <div class="hud-cell"><span>X (Tiến)</span><strong id="hx">0.0 cm</strong></div>
+    <div class="hud-cell"><span>Y (Trái)</span><strong id="hy">0.0 cm</strong></div>
+    <div class="hud-cell"><span>Z (Cao)</span><strong id="hz">0.0 cm</strong></div>
+    <div class="hud-cell"><span>Mũi kẹp</span><strong id="hp">0°</strong></div>
+  </div>
+
+  <div class="speed-bar">
+    <button class="pitch-btn" data-pitch="0" type="button">Ngang (0°)</button>
+    <button class="pitch-btn active" data-pitch="-45" type="button">Nghiêng (−45°)</button>
+    <button class="pitch-btn" data-pitch="-90" type="button">Chúc (−90°)</button>
+  </div>
+
+  <p id="xyzWarn" class="xyz-warn" aria-live="polite"></p>
+
+  <div class="pad-wrap">
+    <div class="pad-box">
+      <p class="pad-title">Mặt phẳng XY (nhấp 5mm / giữ chạy)</p>
+      <div class="dpad">
+        <div></div>
+        <button class="jog-xyz" data-c="x" data-dir="1" type="button"><em>▲</em>Tiến +X</button>
+        <div></div>
+        <button class="jog-xyz" data-c="y" data-dir="1" type="button"><em>◀</em>Trái +Y</button>
+        <div class="mid">XY</div>
+        <button class="jog-xyz" data-c="y" data-dir="-1" type="button"><em>▶</em>Phải −Y</button>
+        <div></div>
+        <button class="jog-xyz" data-c="x" data-dir="-1" type="button"><em>▼</em>Lùi −X</button>
+        <div></div>
+      </div>
+    </div>
+
+    <div class="pad-box">
+      <p class="pad-title">Độ cao Z (nhấp 5mm / giữ chạy)</p>
+      <div class="pair-col">
+        <button class="jog-xyz" data-c="z" data-dir="1" type="button"><em>▲</em>Lên +Z</button>
+        <button class="jog-xyz" data-c="z" data-dir="-1" type="button"><em>▼</em>Xuống −Z</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="bottom-pad" style="margin-bottom:10px">
+    <div class="pad-box">
+      <p class="pad-title">Cổ tay xoay</p>
+      <div class="roll-row">
+        <button class="jog" data-ax="4" data-dir="-1" type="button">⟲ Xoay −</button>
+        <button class="jog" data-ax="4" data-dir="1" type="button">⟳ Xoay ＋</button>
+      </div>
+    </div>
+    <div class="pad-box">
+      <p class="pad-title">Tay kẹp (1 chạm)</p>
+      <div class="grip-row">
+        <button id="xyzGripOpen" type="button">Mở (15°)</button>
+        <button id="xyzGripClose" class="primary" type="button">Đóng (155°)</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="pad-box">
+    <p class="pad-title">Đi thẳng tới tọa độ (cm · S-curve mượt)</p>
+    <div class="xyz-form">
+      <div class="xyz-field"><label for="inX">X (Tiến)</label><input id="inX" type="number" step="0.5" value="22.0"></div>
+      <div class="xyz-field"><label for="inY">Y (Trái)</label><input id="inY" type="number" step="0.5" value="0.0"></div>
+      <div class="xyz-field"><label for="inZ">Z (Cao)</label><input id="inZ" type="number" step="0.5" value="12.0"></div>
+    </div>
+    <div class="row">
+      <button id="xyzSync" type="button">Lấy vị trí hiện tại</button>
+      <button id="xyzGo" class="primary" style="flex:1" type="button">Đi tới (X, Y, Z)</button>
+    </div>
+  </div>
+</section>
+
+<!-- TAB 3: THANH TRUOT CHI TIET -->
 <section class="card hidden" id="panelSliders">
   <div class="card-head">
     <h2>Điều khiển chi tiết từng khớp</h2>
@@ -336,12 +418,14 @@ button.stop:hover:not(:disabled){background:#a81818}
 const $ = id => document.getElementById(id);
 let state = null, online = false, busy = false, pollRunning = false;
 let shownPoseKey = null, activeAxis = -1;
-let pendingAxis = -1, pendingVal = null, liveBusy = false, lastSendAt = 0, sendTimer = null;
+let pendingMask = 0, brakeMask = 0, liveBusy = false, lastSendAt = 0, sendTimer = null;
 let speedIdx = 1; // 0: Cham, 1: Vua, 2: Nhanh
 const BASE_STEPS = [1, 3, 6];
-const SERVO_STEPS = [1.0, 2.5, 4.5];
+const SERVO_STEPS = [1.0, 2.0, 3.5];
+const TAP_BASE = [1, 3, 5];
+const TAP_SERVO = [1.0, 2.5, 4.0];
 let localPos = [0, 60, 120, 120, 90, 15];
-let jogDelay = null, jogTimer = null, jogBtn = null;
+let jogDelay = null, jogTimer = null, jogBtn = null, jogAxis = -1, jogHeld = false;
 
 function message(text, error = false) {
   $('message').textContent = text;
@@ -371,20 +455,26 @@ function axisLimits(ax) {
   return [state.servos[ax - 1].min, state.servos[ax - 1].max];
 }
 
-function queueSingleAxis(axis, value) {
+function queueSingleAxis(axis, value, immediate = false) {
   if (!canMove() || value === '' || !Number.isFinite(Number(value))) return;
   const [lo, hi] = axisLimits(axis);
   const clamped = Math.max(lo, Math.min(hi, Number(value)));
   const snapped = axis === 0 ? Math.round(clamped) : Math.round(clamped * 2) / 2;
   localPos[axis] = snapped;
-  pendingAxis = axis;
-  pendingVal = snapped;
+  pendingMask |= (1 << axis);
   activeAxis = axis;
   highlightActive();
+  const hEl = $('h' + axis);
+  if (hEl) hEl.textContent = axis === 0 ? (snapped * 0.4).toFixed(1) + '°' : snapped.toFixed(0) + '°';
   const row = $('axes').children[axis];
   if (row) {
     row.querySelector('[type=range]').value = snapped;
     row.querySelector('[type=number]').value = snapped;
+  }
+  if (immediate && !liveBusy) {
+    if (sendTimer) { clearTimeout(sendTimer); sendTimer = null; }
+    flushSingle();
+    return;
   }
   const wait = Math.max(0, 65 - (Date.now() - lastSendAt));
   if (!sendTimer) {
@@ -393,44 +483,69 @@ function queueSingleAxis(axis, value) {
 }
 
 async function flushSingle() {
-  if (liveBusy || pendingAxis < 0 || pendingVal === null || !state) return;
-  const ax = pendingAxis, val = pendingVal;
-  pendingAxis = -1; pendingVal = null;
+  if (liveBusy || (!pendingMask && !brakeMask) || !state) return;
+  if (brakeMask) {
+    const bMask = brakeMask;
+    brakeMask = 0;
+    pendingMask &= ~bMask;
+    liveBusy = true;
+    lastSendAt = Date.now();
+    try { await request('live', {mask: bMask, brake: 1, epoch: state.epoch}); }
+    catch (e) { message(e.message, true); }
+    finally { liveBusy = false; if (brakeMask || pendingMask) flushSingle(); }
+    return;
+  }
+  const mask = pendingMask;
+  pendingMask = 0;
   liveBusy = true;
   lastSendAt = Date.now();
-  const data = {mask: (1 << ax), epoch: state.epoch};
-  data['a' + ax] = val;
+  const data = {mask, epoch: state.epoch};
+  for (let ax = 0; ax < 6; ax++) {
+    if (mask & (1 << ax)) data['a' + ax] = localPos[ax];
+  }
   try { await request('live', data); }
   catch (e) { message(e.message, true); stopJog(); }
-  finally { liveBusy = false; if (pendingAxis >= 0) flushSingle(); }
+  finally { liveBusy = false; if (brakeMask || pendingMask) flushSingle(); }
 }
 
 function startJog(btn) {
   if (!canMove()) return;
   stopJog();
   jogBtn = btn;
+  jogAxis = Number(btn.dataset.ax);
+  jogHeld = false;
   btn.classList.add('holding');
-  const ax = Number(btn.dataset.ax), dir = Number(btn.dataset.dir);
-  // Bam nha 1 phat = nhich tinh chinh cuc nho (1 xung = 0.4 deg de, 1 deg servo)
-  const tapStep = (ax === 0) ? 1 : 1.0;
-  queueSingleAxis(ax, localPos[ax] + dir * tapStep);
-  // Giu qua 260ms (y het giu phim ban phim may tinh) -> chay lien tuc theo toc do da chon
+  const ax = jogAxis, dir = Number(btn.dataset.dir);
+  // Bam nha 1 phat = gui ngay lap tuc (0ms tre), buoc nhich theo muc Cham/Vua/Nhanh
+  const tapStep = (ax === 0) ? TAP_BASE[speedIdx] : TAP_SERVO[speedIdx];
+  queueSingleAxis(ax, localPos[ax] + dir * tapStep, true);
+  // Giu qua 160ms (phan hoi nhay hon tren dien thoai) -> chay lien tuc theo toc do da chon
   jogDelay = setTimeout(() => {
     jogDelay = null;
     const holdStep = () => {
       if (!canMove()) { stopJog(); return; }
+      jogHeld = true;
       const delta = dir * (ax === 0 ? BASE_STEPS[speedIdx] : SERVO_STEPS[speedIdx]);
-      queueSingleAxis(ax, localPos[ax] + delta);
+      queueSingleAxis(ax, localPos[ax] + delta, false);
     };
     holdStep();
     jogTimer = setInterval(holdStep, 80);
-  }, 260);
+  }, 160);
 }
 
 function stopJog() {
   if (jogDelay) { clearTimeout(jogDelay); jogDelay = null; }
   if (jogTimer) { clearInterval(jogTimer); jogTimer = null; }
   if (jogBtn) { jogBtn.classList.remove('holding'); jogBtn = null; }
+  if (jogHeld && jogAxis >= 0 && state && state.armed && !state.halted) {
+    const bBit = 1 << jogAxis;
+    pendingMask &= ~bBit;
+    brakeMask |= bBit;
+    if (sendTimer) { clearTimeout(sendTimer); sendTimer = null; }
+    flushSingle();
+  }
+  jogHeld = false;
+  jogAxis = -1;
 }
 
 function highlightActive() {
@@ -449,7 +564,8 @@ function updateButtons() {
   $('calibrate').disabled = !idle || !state.pca;
   $('calBase').disabled = !idle;
   const ok = canMove();
-  document.querySelectorAll('.jog,#padGripOpen,#padGripClose,.axis input,.axis button').forEach(el => el.disabled = !ok);
+  document.querySelectorAll('.jog,.jog-xyz,#padGripOpen,#padGripClose,#xyzGripOpen,#xyzGripClose,#xyzGo,.pitch-btn,.axis input,.axis button').forEach(el => el.disabled = !ok);
+  $('xyzSync').disabled = !online || !state;
 }
 
 function buildAxes(s) {
@@ -479,8 +595,8 @@ function buildAxes(s) {
     row.querySelector('.unit').textContent = axis.unit;
     const slider = row.querySelector('[type=range]'), number = row.querySelector('[type=number]');
     [slider, number].forEach(el => { el.min = axis.min; el.max = axis.max; el.step = axis.fineStep; el.value = isBase ? Math.round(axis.value) : Number(axis.value).toFixed(1); });
-    const applyVal = v => queueSingleAxis(i, v);
-    slider.addEventListener('input', () => queueSingleAxis(i, slider.value));
+    const applyVal = v => queueSingleAxis(i, v, true);
+    slider.addEventListener('input', () => queueSingleAxis(i, slider.value, false));
     number.addEventListener('change', () => applyVal(number.value));
     row.querySelector('.minus').onclick = () => applyVal(Number(number.value) - axis.step);
     row.querySelector('.plus').onclick = () => applyVal(Number(number.value) + axis.step);
@@ -506,7 +622,7 @@ function syncTargets(s) {
 function render(s) {
   if (!$('axes').children.length) buildAxes(s);
   const poseKey = String(s.epoch) + ':' + String(s.poseRevision) + ':' + String(s.armed);
-  if (shownPoseKey !== poseKey && !jogTimer && !jogDelay) {
+  if (shownPoseKey !== poseKey && !jogTimer && !jogDelay && !xyzTimer && !xyzDelay && !xyzLinTimer) {
     syncTargets(s);
     shownPoseKey = poseKey;
   }
@@ -518,6 +634,10 @@ function render(s) {
 
   $('h0').textContent = (s.base * 0.4).toFixed(1) + '°';
   for (let i = 0; i < 5; i++) $('h' + (i + 1)).textContent = Number(s.servos[i].value).toFixed(0) + '°';
+  if (!xyzTimer && !xyzDelay && !xyzLinTimer && !liveBusy && !pendingMask && !brakeMask) {
+    const curPos = [s.base, s.servos[0].value, s.servos[1].value, s.servos[2].value, s.servos[3].value, s.servos[4].value];
+    updateXyzHud(fkFromJoints(curPos));
+  }
 
   [...$('axes').children].forEach((row, i) => {
     const cur = i === 0 ? (s.base + ' xung (' + (s.base * 0.4).toFixed(1) + '°)') : (Number(s.servos[i - 1].value).toFixed(1) + '°');
@@ -537,7 +657,7 @@ function render(s) {
 }
 
 async function poll() {
-  if (pollRunning) return;
+  if (pollRunning || liveBusy || pendingMask || brakeMask) return;
   pollRunning = true;
   try {
     state = await request('status');
@@ -555,9 +675,9 @@ async function poll() {
 }
 
 async function act(path, data = {}, timeoutMs = 4000) {
-  stopJog();
+  stopJog(); stopXyzJog();
   busy = true;
-  pendingAxis = -1; pendingVal = null;
+  pendingMask = 0; brakeMask = 0;
   if (state && path !== 'stop' && path !== 'release' && path !== 'calibrate' && path !== 'cal-base') data.epoch = state.epoch;
   updateButtons();
   try {
@@ -567,33 +687,263 @@ async function act(path, data = {}, timeoutMs = 4000) {
   finally { busy = false; await poll(); }
 }
 
+// ======== DONG HOC THUAN & NGHICH (FK / IK) CHO TAB TOA DO XYZ ========
+// Kich thuoc thuc te (cm): H0=18.8, L1=L2=13.85, L3=15.5
+// Moc chu L do thuc te (Vai thang dung, Khuyu & Co tay nam ngang): Vai=88.5, Khuyu=71.5, Co tay=44.5
+// Chieu tang (+): De=Phai (-1), Vai=Ra truoc (+1), Khuyu=Nang len (-1), Co tay=Chui xuong (+1)
+const IK = {
+  H0: 18.8, L1: 13.85, L2: 13.85, L3: 15.5,
+  BASE_SIGN: -1,
+  SH_ZERO: 88.5, SH_SIGN: 1,
+  EL_ZERO: 71.5, EL_OFF: 90.0, EL_SIGN: -1,
+  WP_ZERO: 44.5, WP_OFF: 0.0, WP_SIGN: 1
+};
+const RAD = Math.PI / 180, DEG = 180 / Math.PI;
+let xyzCur = {x: 22.0, y: 0.0, z: 12.0, pitch: -45.0};
+let xyzPitchTarget = -45.0;
+let xyzDelay = null, xyzTimer = null, xyzBtn = null, xyzHeld = false, xyzLinTimer = null;
+
+function fkFromJoints(p) {
+  const t1Deg = (p[1] - IK.SH_ZERO) * IK.SH_SIGN;
+  const t2Deg = t1Deg + IK.EL_OFF + (p[2] - IK.EL_ZERO) * IK.EL_SIGN;
+  const t3Deg = t2Deg + IK.WP_OFF + (p[3] - IK.WP_ZERO) * IK.WP_SIGN;
+  const t1 = t1Deg * RAD, t2 = t2Deg * RAD, t3 = t3Deg * RAD;
+  const r = IK.L1 * Math.sin(t1) + IK.L2 * Math.sin(t2) + IK.L3 * Math.sin(t3);
+  const z = IK.H0 + IK.L1 * Math.cos(t1) + IK.L2 * Math.cos(t2) + IK.L3 * Math.cos(t3);
+  const yaw = (p[0] * 0.4 * IK.BASE_SIGN) * RAD;
+  return {x: r * Math.cos(yaw), y: r * Math.sin(yaw), z, pitch: 90.0 - t3Deg};
+}
+
+function ikExact(x, y, z, pitchDeg) {
+  const r = Math.hypot(x, y);
+  if (r < 1.0) return {ok: false, err: 'Quá sát tâm đế (r < 1 cm).'};
+  const yawDeg = Math.atan2(y, x) * DEG;
+  const base = Math.round((yawDeg / 0.4) * IK.BASE_SIGN);
+  const t3 = (90.0 - pitchDeg) * RAD;
+  const rw = r - IK.L3 * Math.sin(t3);
+  const zw = (z - IK.H0) - IK.L3 * Math.cos(t3);
+  const d = Math.hypot(rw, zw);
+  const maxD = IK.L1 + IK.L2 - 0.05, minD = Math.abs(IK.L1 - IK.L2) + 0.5;
+  if (d > maxD) return {ok: false, err: 'Đã tới hết tầm với của cánh tay.'};
+  if (d < minD) return {ok: false, err: 'Đã thu sát hết cỡ vào khớp vai.'};
+  const clamp1 = v => Math.max(-1, Math.min(1, v));
+  const phi = Math.atan2(rw, zw);
+  const alpha = Math.acos(clamp1((IK.L1 * IK.L1 + d * d - IK.L2 * IK.L2) / (2 * IK.L1 * d)));
+  const beta = Math.acos(clamp1((IK.L1 * IK.L1 + IK.L2 * IK.L2 - d * d) / (2 * IK.L1 * IK.L2)));
+  const t1 = phi - alpha;
+  const t2 = t1 + (Math.PI - beta);
+  const s0 = IK.SH_ZERO + (t1 * DEG) * IK.SH_SIGN;
+  const s1 = IK.EL_ZERO + ((t2 - t1) * DEG - IK.EL_OFF) * IK.EL_SIGN;
+  const s2 = IK.WP_ZERO + ((t3 - t2) * DEG - IK.WP_OFF) * IK.WP_SIGN;
+  const bLim = axisLimits(0), l0 = axisLimits(1), l1 = axisLimits(2), l2 = axisLimits(3);
+  if (base < bLim[0] || base > bLim[1]) return {ok: false, err: 'Đế xoay chạm giới hạn.'};
+  if (s0 < l0[0] || s0 > l0[1]) return {ok: false, err: 'Khớp Vai chạm giới hạn (' + s0.toFixed(0) + '°).'};
+  if (s1 < l1[0] || s1 > l1[1]) return {ok: false, err: 'Khớp Khuỷu chạm giới hạn (' + s1.toFixed(0) + '°).'};
+  if (s2 < l2[0] || s2 > l2[1]) return {ok: false, err: 'Cổ tay gập chạm giới hạn (' + s2.toFixed(0) + '°).'};
+  return {
+    ok: true,
+    base,
+    s0: Math.round(s0 * 10) / 10,
+    s1: Math.round(s1 * 10) / 10,
+    s2: Math.round(s2 * 10) / 10,
+    pitch: pitchDeg
+  };
+}
+
+// Thu giai voi goc mui kep uu tien; neu cham bien/gioi han khop thi tu dong tim goc co tay
+// gan nhat tren toan dai (-175..+85 deg) de van di tiep duoc dung toa do (X, Y, Z).
+function ikToJoints(x, y, z, pitchDeg) {
+  const first = ikExact(x, y, z, pitchDeg);
+  if (first.ok) return first;
+  for (let dp = 2; dp <= 160; dp += 2) {
+    for (const sign of [1, -1]) {
+      const p = pitchDeg + sign * dp;
+      if (p < -175 || p > 85) continue;
+      const cand = ikExact(x, y, z, p);
+      if (cand.ok) return cand;
+    }
+  }
+  return first;
+}
+
+function updateXyzHud(p) {
+  xyzCur = p;
+  $('hx').textContent = p.x.toFixed(1) + ' cm';
+  $('hy').textContent = p.y.toFixed(1) + ' cm';
+  $('hz').textContent = p.z.toFixed(1) + ' cm';
+  $('hp').textContent = p.pitch.toFixed(0) + '°';
+}
+
+function syncXyzInputs() {
+  const p = fkFromJoints(localPos);
+  xyzPitchTarget = Math.max(-100, Math.min(30, Math.round(p.pitch)));
+  updateXyzHud(p);
+  $('inX').value = p.x.toFixed(1);
+  $('inY').value = p.y.toFixed(1);
+  $('inZ').value = p.z.toFixed(1);
+  $('xyzWarn').textContent = '';
+}
+
+function sendXyzStep(dx, dy, dz, pitchOverride, immediate) {
+  if (!canMove()) return false;
+  const nx = xyzCur.x + dx, ny = xyzCur.y + dy, nz = xyzCur.z + dz;
+  const np = (pitchOverride !== null) ? pitchOverride : xyzPitchTarget;
+  const sol = ikToJoints(nx, ny, nz, np);
+  if (!sol.ok) { $('xyzWarn').textContent = sol.err; return false; }
+  $('xyzWarn').textContent = '';
+  localPos[0] = sol.base; localPos[1] = sol.s0; localPos[2] = sol.s1; localPos[3] = sol.s2;
+  pendingMask |= 0x0F;
+  updateXyzHud({x: nx, y: ny, z: nz, pitch: sol.pitch});
+  $('inX').value = nx.toFixed(1); $('inY').value = ny.toFixed(1); $('inZ').value = nz.toFixed(1);
+  for (let i = 0; i < 4; i++) {
+    const hEl = $('h' + i);
+    if (hEl) hEl.textContent = i === 0 ? (localPos[0] * 0.4).toFixed(1) + '°' : localPos[i].toFixed(0) + '°';
+    const row = $('axes').children[i];
+    if (row) { row.querySelector('[type=range]').value = localPos[i]; row.querySelector('[type=number]').value = localPos[i]; }
+  }
+  if (immediate && !liveBusy) {
+    if (sendTimer) { clearTimeout(sendTimer); sendTimer = null; }
+    flushSingle();
+    return true;
+  }
+  const wait = Math.max(0, 65 - (Date.now() - lastSendAt));
+  if (!sendTimer) sendTimer = setTimeout(() => { sendTimer = null; flushSingle(); }, wait);
+  return true;
+}
+
+function startXyzJog(btn) {
+  if (!canMove()) return;
+  stopJog();
+  stopXyzJog();
+  xyzBtn = btn;
+  xyzHeld = false;
+  btn.classList.add('holding');
+  const c = btn.dataset.c, dir = Number(btn.dataset.dir);
+  const tapStep = 0.5;   // Nhap 1 phat = 5 mm
+  const holdStep = 0.35; // Giu chay min tung 3.5 mm moi 65 ms (~5.4 cm/s)
+  const tapDx = c === 'x' ? dir * tapStep : 0;
+  const tapDy = c === 'y' ? dir * tapStep : 0;
+  const tapDz = c === 'z' ? dir * tapStep : 0;
+  const hDx = c === 'x' ? dir * holdStep : 0;
+  const hDy = c === 'y' ? dir * holdStep : 0;
+  const hDz = c === 'z' ? dir * holdStep : 0;
+  sendXyzStep(tapDx, tapDy, tapDz, null, true);
+  xyzDelay = setTimeout(() => {
+    xyzDelay = null;
+    const tick = () => {
+      if (!canMove()) { stopXyzJog(); return; }
+      xyzHeld = true;
+      if (!sendXyzStep(hDx, hDy, hDz, null, false)) stopXyzJog();
+    };
+    tick();
+    xyzTimer = setInterval(tick, 65);
+  }, 160);
+}
+
+function stopXyzJog() {
+  if (xyzDelay) { clearTimeout(xyzDelay); xyzDelay = null; }
+  if (xyzTimer) { clearInterval(xyzTimer); xyzTimer = null; }
+  if (xyzLinTimer) { clearInterval(xyzLinTimer); xyzLinTimer = null; }
+  if (xyzBtn) { xyzBtn.classList.remove('holding'); xyzBtn = null; }
+  if (xyzHeld && state && state.armed && !state.halted) {
+    pendingMask &= ~0x0F;
+    brakeMask |= 0x0F;
+    if (sendTimer) { clearTimeout(sendTimer); sendTimer = null; }
+    flushSingle();
+  }
+  xyzHeld = false;
+}
+
+function showTab(which) {
+  stopJog(); stopXyzJog();
+  $('tabPad').classList.toggle('active', which === 'pad');
+  $('tabXyz').classList.toggle('active', which === 'xyz');
+  $('tabSliders').classList.toggle('active', which === 'sliders');
+  $('panelPad').classList.toggle('hidden', which !== 'pad');
+  $('panelXyz').classList.toggle('hidden', which !== 'xyz');
+  $('panelSliders').classList.toggle('hidden', which !== 'sliders');
+  if (which === 'xyz') syncXyzInputs();
+}
+
 // Tabs & Speed
-$('tabPad').onclick = () => {
-  $('tabPad').classList.add('active'); $('tabSliders').classList.remove('active');
-  $('panelPad').classList.remove('hidden'); $('panelSliders').classList.add('hidden');
-};
-$('tabSliders').onclick = () => {
-  $('tabSliders').classList.add('active'); $('tabPad').classList.remove('active');
-  $('panelSliders').classList.remove('hidden'); $('panelPad').classList.add('hidden');
-};
+$('tabPad').onclick = () => showTab('pad');
+$('tabXyz').onclick = () => showTab('xyz');
+$('tabSliders').onclick = () => showTab('sliders');
 document.querySelectorAll('.spd-btn').forEach(b => b.onclick = () => {
   speedIdx = Number(b.dataset.spd);
   document.querySelectorAll('.spd-btn').forEach(x => x.classList.toggle('active', x === b));
 });
+document.querySelectorAll('.pitch-btn').forEach(b => b.onclick = () => {
+  xyzPitchTarget = Number(b.dataset.pitch);
+  document.querySelectorAll('.pitch-btn').forEach(x => x.classList.toggle('active', x === b));
+  if (!canMove()) return;
+  // Giu nguyen Vai & Khuyu, xoay thang Co tay gap ve dung goc mui kep (0 / -45 / -90 deg)
+  const t1Deg = (localPos[1] - IK.SH_ZERO) * IK.SH_SIGN;
+  const t2Deg = t1Deg + IK.EL_OFF + (localPos[2] - IK.EL_ZERO) * IK.EL_SIGN;
+  const t3Deg = 90.0 - xyzPitchTarget;
+  const rawS2 = IK.WP_ZERO + (t3Deg - t2Deg - IK.WP_OFF) * IK.WP_SIGN;
+  const [lo2, hi2] = axisLimits(3);
+  const clampedS2 = Math.max(lo2, Math.min(hi2, rawS2));
+  $('xyzWarn').textContent = (rawS2 < lo2 || rawS2 > hi2)
+    ? 'Cổ tay chạm giới hạn (' + clampedS2.toFixed(0) + '°) — hạ nhẹ cẳng tay để chúc thêm.'
+    : '';
+  queueSingleAxis(3, clampedS2, true);
+  const p = fkFromJoints(localPos);
+  updateXyzHud(p);
+  $('inX').value = p.x.toFixed(1); $('inY').value = p.y.toFixed(1); $('inZ').value = p.z.toFixed(1);
+});
 
-// Hold-to-jog pointer events (ho tro cam ung dien thoai + chuot may tinh)
+// Hold-to-jog pointer events (setPointerCapture giup giu ngon tay khong bi dut khi xich nhe)
 document.querySelectorAll('.jog').forEach(btn => {
-  btn.addEventListener('pointerdown', e => { e.preventDefault(); startJog(btn); });
+  btn.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    try { btn.setPointerCapture(e.pointerId); } catch {}
+    startJog(btn);
+  });
   btn.addEventListener('pointerup', stopJog);
-  btn.addEventListener('pointerleave', stopJog);
   btn.addEventListener('pointercancel', stopJog);
   btn.addEventListener('contextmenu', e => e.preventDefault());
 });
-window.addEventListener('pointerup', stopJog);
-window.addEventListener('blur', stopJog);
+document.querySelectorAll('.jog-xyz').forEach(btn => {
+  btn.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    try { btn.setPointerCapture(e.pointerId); } catch {}
+    startXyzJog(btn);
+  });
+  btn.addEventListener('pointerup', stopXyzJog);
+  btn.addEventListener('pointercancel', stopXyzJog);
+  btn.addEventListener('contextmenu', e => e.preventDefault());
+});
+window.addEventListener('pointerup', () => { stopJog(); stopXyzJog(); });
+window.addEventListener('blur', () => { stopJog(); stopXyzJog(); });
 
-$('padGripOpen').onclick = () => queueSingleAxis(5, 15);
-$('padGripClose').onclick = () => queueSingleAxis(5, 155);
+$('xyzSync').onclick = syncXyzInputs;
+$('xyzGo').onclick = () => {
+  if (!canMove()) return;
+  stopJog(); stopXyzJog();
+  const tx = Number($('inX').value), ty = Number($('inY').value), tz = Number($('inZ').value);
+  const endSol = ikToJoints(tx, ty, tz, xyzPitchTarget);
+  if (!endSol.ok) { $('xyzWarn').textContent = endSol.err; return; }
+  // Noi suy duong thang MoveL trong khong gian XYZ (moi buoc <= 0.4 cm / 65 ms)
+  const sx = xyzCur.x, sy = xyzCur.y, sz = xyzCur.z;
+  const dist = Math.hypot(tx - sx, ty - sy, tz - sz);
+  const steps = Math.max(1, Math.ceil(dist / 0.4));
+  let k = 0;
+  $('xyzWarn').textContent = '';
+  xyzLinTimer = setInterval(() => {
+    if (!canMove()) { clearInterval(xyzLinTimer); xyzLinTimer = null; return; }
+    k++;
+    const u = k / steps;
+    const nx = sx + (tx - sx) * u, ny = sy + (ty - sy) * u, nz = sz + (tz - sz) * u;
+    const ok = sendXyzStep(nx - xyzCur.x, ny - xyzCur.y, nz - xyzCur.z, xyzPitchTarget, false);
+    if (!ok || k >= steps) { clearInterval(xyzLinTimer); xyzLinTimer = null; }
+  }, 65);
+};
+$('xyzGripOpen').onclick = () => queueSingleAxis(5, 15, true);
+$('xyzGripClose').onclick = () => queueSingleAxis(5, 155, true);
+
+$('padGripOpen').onclick = () => queueSingleAxis(5, 15, true);
+$('padGripClose').onclick = () => queueSingleAxis(5, 155, true);
 $('zero').onchange = updateButtons;
 $('arm').onclick = () => act('arm', {zeroConfirmed: $('zero').checked ? 1 : 0});
 $('start').onclick = () => act('start');
@@ -613,6 +963,6 @@ $('diag').onclick = () => { window.location.href = '/api/diag'; };
 $('stop').onclick = () => act('stop');
 
 poll();
-setInterval(poll, 350);
+setInterval(poll, 500);
 </script>
 </body></html>
