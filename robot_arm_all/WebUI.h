@@ -385,8 +385,8 @@ let state = null, online = false, busy = false, pollRunning = false;
 let shownPoseKey = null, activeAxis = -1;
 let pendingMask = 0, brakeMask = 0, liveBusy = false, lastSendAt = 0, sendTimer = null;
 let speedIdx = 1; // 0: Cham, 1: Vua, 2: Nhanh
-const BASE_STEPS = [1, 3, 6];
-const SERVO_STEPS = [1.0, 2.0, 3.5];
+const BASE_VELS = [24, 65, 110];
+const SERVO_VELS = [18, 38, 55];
 const TAP_BASE = [1, 3, 5];
 const TAP_SERVO = [1.0, 2.5, 4.0];
 let localPos = [0, 60, 120, 120, 90, 15];
@@ -473,44 +473,55 @@ async function flushSingle() {
   finally { liveBusy = false; if (brakeMask || pendingMask) flushSingle(); }
 }
 
+let jogChain = Promise.resolve(), jogInFlight = 0;
+function sendJogApi(payload) {
+  if (!state || !state.armed || state.halted) return;
+  const body = Object.assign({epoch: state.epoch}, payload);
+  jogInFlight++;
+  jogChain = jogChain
+    .then(() => request('jog', body, 2500).catch(() => {}))
+    .finally(() => { jogInFlight = Math.max(0, jogInFlight - 1); });
+}
+
+let jogDir = 0;
 function startJog(btn) {
   if (!canMove()) return;
   stopJog();
   jogBtn = btn;
   jogAxis = Number(btn.dataset.ax);
+  jogDir = Number(btn.dataset.dir);
   jogHeld = false;
   btn.classList.add('holding');
-  const ax = jogAxis, dir = Number(btn.dataset.dir);
-  // Bam nha 1 phat = gui ngay lap tuc (0ms tre), buoc nhich theo muc Cham/Vua/Nhanh
-  const tapStep = (ax === 0) ? TAP_BASE[speedIdx] : TAP_SERVO[speedIdx];
-  queueSingleAxis(ax, localPos[ax] + dir * tapStep, true);
-  // Giu qua 160ms (phan hoi nhay hon tren dien thoai) -> chay lien tuc theo toc do da chon
+  const ax = jogAxis, dir = jogDir;
+  // Giu qua 150ms -> chay lien tuc S-curve bac 2 sieu em tren ESP32
   jogDelay = setTimeout(() => {
     jogDelay = null;
-    const holdStep = () => {
+    if (!canMove()) { stopJog(); return; }
+    jogHeld = true;
+    const vel = dir * (ax === 0 ? BASE_VELS[speedIdx] : SERVO_VELS[speedIdx]);
+    sendJogApi({kind: 'joint', ax, vel});
+    jogTimer = setInterval(() => {
       if (!canMove()) { stopJog(); return; }
-      jogHeld = true;
-      const delta = dir * (ax === 0 ? BASE_STEPS[speedIdx] : SERVO_STEPS[speedIdx]);
-      queueSingleAxis(ax, localPos[ax] + delta, false);
-    };
-    holdStep();
-    jogTimer = setInterval(holdStep, 80);
-  }, 160);
+      sendJogApi({kind: 'joint', ax, vel});
+    }, 1500);
+  }, 150);
 }
 
 function stopJog() {
+  const wasPendingTap = !!jogDelay;
   if (jogDelay) { clearTimeout(jogDelay); jogDelay = null; }
   if (jogTimer) { clearInterval(jogTimer); jogTimer = null; }
   if (jogBtn) { jogBtn.classList.remove('holding'); jogBtn = null; }
-  if (jogHeld && jogAxis >= 0 && state && state.armed && !state.halted) {
-    const bBit = 1 << jogAxis;
-    pendingMask &= ~bBit;
-    brakeMask |= bBit;
-    if (sendTimer) { clearTimeout(sendTimer); sendTimer = null; }
-    flushSingle();
+  if (wasPendingTap && jogAxis >= 0 && state && state.armed && !state.halted) {
+    // Nhap nhanh (< 150ms): De xoay DUNG 1 xung (0.4 deg), Servo nhich S-curve 2.0 deg cuc em!
+    const delta = jogDir * (jogAxis === 0 ? 1 : (speedIdx === 0 ? 1.0 : speedIdx === 1 ? 2.0 : 3.5));
+    sendJogApi({kind: 'nudge', ax: jogAxis, delta});
+  } else if (jogHeld && state && state.armed && !state.halted) {
+    sendJogApi({kind: 'stop'});
   }
   jogHeld = false;
   jogAxis = -1;
+  jogDir = 0;
 }
 
 function highlightActive() {
@@ -622,7 +633,7 @@ function render(s) {
 }
 
 async function poll() {
-  if (pollRunning || liveBusy || pendingMask || brakeMask) return;
+  if (pollRunning || liveBusy || pendingMask || brakeMask || jogInFlight > 0) return;
   pollRunning = true;
   try {
     state = await request('status');
@@ -653,15 +664,15 @@ async function act(path, data = {}, timeoutMs = 4000) {
 }
 
 // ======== DONG HOC THUAN & NGHICH (FK / IK) CHO TAB TOA DO XYZ ========
-// Kich thuoc thuc te (cm): H0=18.8, L1=L2=13.85, L3=15.5
-// Moc chu L do thuc te (Vai thang dung, Khuyu & Co tay nam ngang): Vai=88.5, Khuyu=71.5, Co tay=44.5
+// Kich thuoc do thuc te (cm): H0=10.7, L1=13.92, L2=13.92, L3=17.0
+// Moc chu L do chuan bang thuoc thang (Vai thang dung, Khuyu & Co tay nam ngang): Vai=62, Khuyu=49, Co tay=42
 // Chieu tang (+): De=Phai (-1), Vai=Ra truoc (+1), Khuyu=Nang len (-1), Co tay=Chui xuong (+1)
 const IK = {
-  H0: 18.8, L1: 13.85, L2: 13.85, L3: 15.5,
+  H0: 10.7, L1: 13.92, L2: 13.92, L3: 17.0, SAG_Z: 0.06,
   BASE_SIGN: -1,
-  SH_ZERO: 88.5, SH_SIGN: 1,
-  EL_ZERO: 71.5, EL_OFF: 90.0, EL_SIGN: -1,
-  WP_ZERO: 44.5, WP_OFF: 0.0, WP_SIGN: 1
+  SH_ZERO: 62.0, SH_SIGN: 1,
+  EL_ZERO: 49.0, EL_OFF: 90.0, EL_SIGN: -1,
+  WP_ZERO: 42.0, WP_OFF: 0.0, WP_SIGN: 1
 };
 const RAD = Math.PI / 180, DEG = 180 / Math.PI;
 let xyzCur = {x: 22.0, y: 0.0, z: 12.0, pitch: -45.0};
@@ -674,7 +685,8 @@ function fkFromJoints(p) {
   const t3Deg = t2Deg + IK.WP_OFF + (p[3] - IK.WP_ZERO) * IK.WP_SIGN;
   const t1 = t1Deg * RAD, t2 = t2Deg * RAD, t3 = t3Deg * RAD;
   const r = IK.L1 * Math.sin(t1) + IK.L2 * Math.sin(t2) + IK.L3 * Math.sin(t3);
-  const z = IK.H0 + IK.L1 * Math.cos(t1) + IK.L2 * Math.cos(t2) + IK.L3 * Math.cos(t3);
+  const zRaw = IK.H0 + IK.L1 * Math.cos(t1) + IK.L2 * Math.cos(t2) + IK.L3 * Math.cos(t3);
+  const z = zRaw - IK.SAG_Z * Math.max(0, r - 12.0);
   const yaw = (p[0] * 0.4 * IK.BASE_SIGN) * RAD;
   return {x: r * Math.cos(yaw), y: r * Math.sin(yaw), z, pitch: 90.0 - t3Deg};
 }
@@ -682,11 +694,12 @@ function fkFromJoints(p) {
 function ikExact(x, y, z, pitchDeg) {
   const r = Math.hypot(x, y);
   if (r < 1.0) return {ok: false, err: 'Quá sát tâm đế (r < 1 cm).'};
+  const zComp = z + IK.SAG_Z * Math.max(0, r - 12.0);
   const yawDeg = Math.atan2(y, x) * DEG;
   const base = Math.round((yawDeg / 0.4) * IK.BASE_SIGN);
   const t3 = (90.0 - pitchDeg) * RAD;
   const rw = r - IK.L3 * Math.sin(t3);
-  const zw = (z - IK.H0) - IK.L3 * Math.cos(t3);
+  const zw = (zComp - IK.H0) - IK.L3 * Math.cos(t3);
   const d = Math.hypot(rw, zw);
   const maxD = IK.L1 + IK.L2 - 0.05, minD = Math.abs(IK.L1 - IK.L2) + 0.5;
   if (d > maxD) return {ok: false, err: 'Đã tới hết tầm với của cánh tay.'};
@@ -776,47 +789,55 @@ function sendXyzStep(dx, dy, dz, pitchOverride, immediate) {
   return true;
 }
 
+let xyzCoord = '', xyzDir = 0;
 function startXyzJog(btn) {
   if (!canMove()) return;
   stopJog();
   stopXyzJog();
   xyzBtn = btn;
+  xyzCoord = btn.dataset.c;
+  xyzDir = Number(btn.dataset.dir);
   xyzHeld = false;
   btn.classList.add('holding');
-  const c = btn.dataset.c, dir = Number(btn.dataset.dir);
-  const tapStep = 0.5;   // Nhap 1 phat = 5 mm
-  const holdStep = 0.35; // Giu chay min tung 3.5 mm moi 65 ms (~5.4 cm/s)
-  const tapDx = c === 'x' ? dir * tapStep : 0;
-  const tapDy = c === 'y' ? dir * tapStep : 0;
-  const tapDz = c === 'z' ? dir * tapStep : 0;
-  const hDx = c === 'x' ? dir * holdStep : 0;
-  const hDy = c === 'y' ? dir * holdStep : 0;
-  const hDz = c === 'z' ? dir * holdStep : 0;
-  sendXyzStep(tapDx, tapDy, tapDz, null, true);
+  const c = xyzCoord, dir = xyzDir;
+  const spd = 8.5; // 8.5 cm/s S-curve bac 2 sieu em tren ESP32
+  const vx = c === 'x' ? dir * spd : 0;
+  const vy = c === 'y' ? dir * spd : 0;
+  const vz = c === 'z' ? dir * spd : 0;
+  $('xyzWarn').textContent = '';
   xyzDelay = setTimeout(() => {
     xyzDelay = null;
-    const tick = () => {
+    if (!canMove()) { stopXyzJog(); return; }
+    xyzHeld = true;
+    sendJogApi({kind: 'xyz', vx, vy, vz, pitch: xyzPitchTarget});
+    xyzTimer = setInterval(() => {
       if (!canMove()) { stopXyzJog(); return; }
-      xyzHeld = true;
-      if (!sendXyzStep(hDx, hDy, hDz, null, false)) stopXyzJog();
-    };
-    tick();
-    xyzTimer = setInterval(tick, 65);
-  }, 160);
+      sendJogApi({kind: 'xyz', vx, vy, vz, pitch: xyzPitchTarget});
+    }, 1500);
+  }, 150);
 }
 
 function stopXyzJog() {
+  const wasPendingTap = !!xyzDelay;
   if (xyzDelay) { clearTimeout(xyzDelay); xyzDelay = null; }
   if (xyzTimer) { clearInterval(xyzTimer); xyzTimer = null; }
   if (xyzLinTimer) { clearInterval(xyzLinTimer); xyzLinTimer = null; }
   if (xyzBtn) { xyzBtn.classList.remove('holding'); xyzBtn = null; }
-  if (xyzHeld && state && state.armed && !state.halted) {
-    pendingMask &= ~0x0F;
-    brakeMask |= 0x0F;
-    if (sendTimer) { clearTimeout(sendTimer); sendTimer = null; }
-    flushSingle();
+  if (wasPendingTap && xyzCoord && state && state.armed && !state.halted) {
+    // Nhap nhanh (< 150ms): nhich dung 5 mm bang S-curve 260ms cuc em!
+    const s = 0.5;
+    sendJogApi({
+      kind: 'nudge-xyz',
+      dx: xyzCoord === 'x' ? xyzDir * s : 0,
+      dy: xyzCoord === 'y' ? xyzDir * s : 0,
+      dz: xyzCoord === 'z' ? xyzDir * s : 0
+    });
+  } else if (xyzHeld && state && state.armed && !state.halted) {
+    sendJogApi({kind: 'stop'});
   }
   xyzHeld = false;
+  xyzCoord = '';
+  xyzDir = 0;
 }
 
 function showTab(which) {
@@ -889,20 +910,8 @@ $('xyzGo').onclick = () => {
   const tx = Number($('inX').value), ty = Number($('inY').value), tz = Number($('inZ').value);
   const endSol = ikToJoints(tx, ty, tz, xyzPitchTarget);
   if (!endSol.ok) { $('xyzWarn').textContent = endSol.err; return; }
-  // Noi suy duong thang MoveL trong khong gian XYZ (moi buoc <= 0.4 cm / 65 ms)
-  const sx = xyzCur.x, sy = xyzCur.y, sz = xyzCur.z;
-  const dist = Math.hypot(tx - sx, ty - sy, tz - sz);
-  const steps = Math.max(1, Math.ceil(dist / 0.4));
-  let k = 0;
   $('xyzWarn').textContent = '';
-  xyzLinTimer = setInterval(() => {
-    if (!canMove()) { clearInterval(xyzLinTimer); xyzLinTimer = null; return; }
-    k++;
-    const u = k / steps;
-    const nx = sx + (tx - sx) * u, ny = sy + (ty - sy) * u, nz = sz + (tz - sz) * u;
-    const ok = sendXyzStep(nx - xyzCur.x, ny - xyzCur.y, nz - xyzCur.z, xyzPitchTarget, false);
-    if (!ok || k >= steps) { clearInterval(xyzLinTimer); xyzLinTimer = null; }
-  }, 65);
+  act('xyz-go', {x: tx, y: ty, z: tz, pitch: xyzPitchTarget});
 };
 $('xyzGripOpen').onclick = () => queueSingleAxis(5, 15, true);
 $('xyzGripClose').onclick = () => queueSingleAxis(5, 155, true);

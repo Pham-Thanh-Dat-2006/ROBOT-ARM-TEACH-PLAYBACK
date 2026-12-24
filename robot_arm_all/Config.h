@@ -24,6 +24,11 @@ constexpr uint8_t PCA_ADDRESS = 0x40;
 constexpr bool REVERSE_STEP = false;
 constexpr uint8_t SERVO_COUNT = 5;
 constexpr uint8_t CHANNEL[SERVO_COUNT] = {0, 1, 2, 3, 4};
+// Chan GPIO xuat PWM 16-bit LEDC truc tiep tu ESP32 (0.027 deg/nac, min gap 16 lan PCA9685).
+// Dat >= 0 de dung truc tiep GPIO ESP32 (chi rut day tin hieu vang/cam sang GPIO, giu day nguon tren PCA9685);
+// Dat -1 de tiep tuc xuat qua PCA9685 nhu cu.
+constexpr int8_t SERVO_LEDC_PIN[SERVO_COUNT] = {16, 17, -1, -1, -1}; // Vai=GPIO16(RX2), Khuyu=GPIO17(TX2)
+constexpr uint8_t LEDC_BITS = 16;
 constexpr char const *SERVO_NAME[SERVO_COUNT] = {
     "Vai", "Khuỷu", "Cổ tay gập", "Cổ tay xoay", "Kẹp"};
 
@@ -45,13 +50,13 @@ constexpr bool AS5600_REVERSE = false;
 constexpr int32_t BASE_MIN = -900, BASE_MAX = 900;
 constexpr uint32_t TICK_US = 2000;
 constexpr uint32_t SERVO_UPDATE_US = 20000; // 50 Hz chong rung PCA9685
-constexpr uint16_t BASE_MAX_PPS = 90;
-constexpr uint16_t BASE_MAX_ACCEL = 120;
-constexpr uint16_t SERVO_MAX_DPS = 38;
-constexpr uint16_t SERVO_MAX_ACCEL = 50;
-constexpr uint16_t SERVO_MAX_US_PER_SEC = 440;
+constexpr uint16_t BASE_MAX_PPS = 110;
+constexpr uint16_t BASE_MAX_ACCEL = 140;
+constexpr uint16_t SERVO_MAX_DPS = 48;
+constexpr uint16_t SERVO_MAX_ACCEL = 65;
+constexpr uint16_t SERVO_MAX_US_PER_SEC = 560;
 constexpr uint16_t MAX_POINTS = 60;
-constexpr uint32_t MIN_MOVE_MS = 500, MAX_MOVE_MS = 30000, MAX_HOLD_MS = 30000;
+constexpr uint32_t MIN_MOVE_MS = 180, MAX_MOVE_MS = 30000, MAX_HOLD_MS = 30000;
 constexpr uint32_t LINK_TIMEOUT_MS = 15000;
 
 // 5 bien tro servo (ADC1): D34, D35, D32, D33, VP(36).

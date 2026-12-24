@@ -215,11 +215,13 @@ uint16_t readMvClean(uint8_t s) {
   if (a > b) { uint16_t t = a; a = b; b = t; }
   return b;
 }
+uint16_t lastMeasMv[cfg::SERVO_COUNT] = {};
 bool readPose(Pose &out) {
   bool ok = true;
   out.base = (cfg::USE_AS5600 && asReady) ? baseStepsFromAs5600() : 0;
   for (uint8_t s = 0; s < cfg::SERVO_COUNT; ++s) {
     const uint16_t mv = readMvClean(s);
+    lastMeasMv[s] = mv;
     if (mv < cfg::POT_MV_MIN || mv > cfg::POT_MV_MAX) ok = false;
     const float slope = float(potCal.degB[s] - potCal.degA[s]) /
                         float(int(potCal.mvB[s]) - int(potCal.mvA[s]));
@@ -278,6 +280,30 @@ void initDefaultPotCal() {
   potCal.checksum = potCalChecksum(potCal);
 }
 
+// Ho tro LEDC 16-bit tren ca ESP32 Arduino Core 3.x va 2.x
+inline void ledcServoInit(uint8_t idx, int8_t pin) {
+  if (pin < 0) return;
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
+  (void)idx;
+  ledcAttach(uint8_t(pin), cfg::SERVO_HZ, cfg::LEDC_BITS);
+  ledcWrite(uint8_t(pin), 0);
+#else
+  ledcSetup(idx, cfg::SERVO_HZ, cfg::LEDC_BITS);
+  ledcAttachPin(uint8_t(pin), idx);
+  ledcWrite(idx, 0);
+#endif
+}
+inline void ledcServoWrite(uint8_t idx, int8_t pin, uint32_t duty) {
+  if (pin < 0) return;
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
+  (void)idx;
+  ledcWrite(uint8_t(pin), duty);
+#else
+  (void)pin;
+  ledcWrite(idx, duty);
+#endif
+}
+
 // ---- Dieu khien dong co chung ----
 void stepPulse(int32_t delta) {
   if (delta == 0) return;
@@ -287,15 +313,119 @@ void stepPulse(int32_t delta) {
 }
 bool servosOff() {
   bool ok = true;
-  if (pcaReady) {
-    for (uint8_t i = 0; i < cfg::SERVO_COUNT; ++i) {
+  for (uint8_t i = 0; i < cfg::SERVO_COUNT; ++i) {
+    if (cfg::SERVO_LEDC_PIN[i] >= 0) {
+      ledcServoWrite(i, cfg::SERVO_LEDC_PIN[i], 0);
+      lastPWM[i] = 0xFFFF;
+    } else if (pcaReady) {
       if (pwm.setPWM(cfg::CHANNEL[i], 0, 4096) != 0) ok = false;
       lastPWM[i] = 0xFFFF;
     }
-    if (!ok) pcaReady = false;
   }
+  if (!ok) pcaReady = false;
   return ok;
 }
+// ======== DONG HOC & CHAY MUOT TRUC TIEP TREN ESP32 (500 Hz, KHONG GIAT WI-FI) ========
+enum WebJogKind : uint8_t { JOG_NONE = 0, JOG_JOINT = 1, JOG_XYZ = 2, JOG_MOVEL = 3 };
+WebJogKind webJogKind = JOG_NONE;
+uint8_t webJogAxis = 0;
+float webJogTargetVel = 0.0f, webJogMidVel = 0.0f, webJogCurVel = 0.0f, webJogBasePos = 0.0f;
+float xyzCurX = 12.0f, xyzCurY = 0.0f, xyzCurZ = 44.8f, xyzCurPitch = 0.0f;
+float xyzVxTarget = 0.0f, xyzVyTarget = 0.0f, xyzVzTarget = 0.0f;
+float xyzVxMid = 0.0f, xyzVyMid = 0.0f, xyzVzMid = 0.0f;
+float xyzVxCur = 0.0f, xyzVyCur = 0.0f, xyzVzCur = 0.0f;
+float movelX0 = 0, movelY0 = 0, movelZ0 = 0, movelX1 = 0, movelY1 = 0, movelZ1 = 0, movelP0 = 0, movelP1 = 0;
+uint32_t movelStartMs = 0, movelDurMs = 1500, lastJogPingMs = 0;
+constexpr uint32_t JOG_WATCHDOG_MS = 4000;
+constexpr float IK_H0 = 10.7f, IK_L1 = 13.92f, IK_L2 = 13.92f, IK_L3 = 17.0f;
+// Bu vong trong luc nhe khi vuon xa theo truc X (cm nang bu cho moi 1 cm vuon qua 12 cm).
+constexpr float IK_SAG_Z_PER_CM = 0.06f;
+constexpr float IK_SH_ZERO = 62.0f, IK_EL_ZERO = 49.0f, IK_EL_OFF = 90.0f, IK_WP_ZERO = 42.0f;
+constexpr float IK_BASE_SIGN = -1.0f, IK_SH_SIGN = 1.0f, IK_EL_SIGN = -1.0f, IK_WP_SIGN = 1.0f;
+uint32_t jogMinStopMs = 0; // Dam bao cham nhanh 1 phat van nhich du ro, khong mat lenh!
+bool jogStopPending = false;
+
+void stopWebJog() {
+  webJogKind = JOG_NONE;
+  jogStopPending = false;
+  webJogTargetVel = webJogMidVel = webJogCurVel = 0.0f;
+  xyzVxTarget = xyzVyTarget = xyzVzTarget = 0.0f;
+  xyzVxMid = xyzVyMid = xyzVzMid = 0.0f;
+  xyzVxCur = xyzVyCur = xyzVzCur = 0.0f;
+}
+void fkArm(const Pose &p, float &x, float &y, float &z, float &pitch) {
+  constexpr float kRad = 0.0174532925f;
+  const float t1Deg = (p.servo[0] - IK_SH_ZERO) * IK_SH_SIGN;
+  const float t2Deg = t1Deg + IK_EL_OFF + (p.servo[1] - IK_EL_ZERO) * IK_EL_SIGN;
+  const float t3Deg = t2Deg + (p.servo[2] - IK_WP_ZERO) * IK_WP_SIGN;
+  const float t1 = t1Deg * kRad, t2 = t2Deg * kRad, t3 = t3Deg * kRad;
+  const float r = IK_L1 * sinf(t1) + IK_L2 * sinf(t2) + IK_L3 * sinf(t3);
+  const float zRaw = IK_H0 + IK_L1 * cosf(t1) + IK_L2 * cosf(t2) + IK_L3 * cosf(t3);
+  z = zRaw - IK_SAG_Z_PER_CM * fmaxf(0.0f, r - 12.0f);
+  const float yaw = (float(p.base) * 0.4f * IK_BASE_SIGN) * kRad;
+  x = r * cosf(yaw);
+  y = r * sinf(yaw);
+  pitch = 90.0f - t3Deg;
+}
+bool ikExactArm(float x, float y, float z, float pitchDeg, Pose &out) {
+  constexpr float kRad = 0.0174532925f, kDeg = 57.2957795f;
+  const float r = hypotf(x, y);
+  if (r < 1.0f) return false;
+  const float zComp = z + IK_SAG_Z_PER_CM * fmaxf(0.0f, r - 12.0f);
+  const float yawDeg = atan2f(y, x) * kDeg;
+  const int32_t base = int32_t(lroundf((yawDeg / 0.4f) * IK_BASE_SIGN));
+  const float t3 = (90.0f - pitchDeg) * kRad;
+  const float rw = r - IK_L3 * sinf(t3);
+  const float zw = (zComp - IK_H0) - IK_L3 * cosf(t3);
+  const float d = hypotf(rw, zw);
+  if (d > IK_L1 + IK_L2 - 0.05f || d < fabsf(IK_L1 - IK_L2) + 0.5f) return false;
+  const float cA = constrain((IK_L1 * IK_L1 + d * d - IK_L2 * IK_L2) / (2.0f * IK_L1 * d), -1.0f, 1.0f);
+  const float cB = constrain((IK_L1 * IK_L1 + IK_L2 * IK_L2 - d * d) / (2.0f * IK_L1 * IK_L2), -1.0f, 1.0f);
+  const float phi = atan2f(rw, zw);
+  const float t1 = phi - acosf(cA);
+  const float t2 = t1 + (3.14159265f - acosf(cB));
+  const float s0 = IK_SH_ZERO + (t1 * kDeg) * IK_SH_SIGN;
+  const float s1 = IK_EL_ZERO + ((t2 - t1) * kDeg - IK_EL_OFF) * IK_EL_SIGN;
+  const float s2 = IK_WP_ZERO + ((t3 - t2) * kDeg) * IK_WP_SIGN;
+  if (base < cfg::BASE_MIN || base > cfg::BASE_MAX) return false;
+  if (s0 < cfg::MIN_DEG[0] || s0 > cfg::MAX_DEG[0]) return false;
+  if (s1 < cfg::MIN_DEG[1] || s1 > cfg::MAX_DEG[1]) return false;
+  if (s2 < cfg::MIN_DEG[2] || s2 > cfg::MAX_DEG[2]) return false;
+  out.base = base; out.servo[0] = s0; out.servo[1] = s1; out.servo[2] = s2;
+  return true;
+}
+bool ikSolveArm(float x, float y, float z, float pitchDeg, Pose &out, float &usedPitch, int maxDeltaPitch = 160) {
+  if (ikExactArm(x, y, z, pitchDeg, out)) { usedPitch = pitchDeg; return true; }
+  for (int dp = 1; dp <= maxDeltaPitch; dp += (dp < 12 ? 1 : 2)) {
+    for (int sgn = 1; sgn >= -1; sgn -= 2) {
+      const float p = pitchDeg + float(sgn * dp);
+      if (p < -175.0f || p > 85.0f) continue;
+      if (ikExactArm(x, y, z, p, out)) { usedPitch = p; return true; }
+    }
+  }
+  return false;
+}
+// Chong giat tuyet doi: tu choi neu nghiem IK nhay vot (> 12 deg) va gioi han toc do toi da moi tick.
+// Tra ve true neu hop le; clampedOut = true neu co khop servo bi ham toc do.
+bool applySafeIkPose(const Pose &nextPose, float dt, bool &clampedOut) {
+  clampedOut = false;
+  if (abs(nextPose.base - motion.current.base) > 12) return false;
+  for (uint8_t i = 0; i < 3; ++i) {
+    if (fabsf(nextPose.servo[i] - motion.current.servo[i]) > 12.0f) return false;
+  }
+  const float maxStepDeg = float(cfg::SERVO_MAX_DPS) * dt * 1.5f;
+  const int32_t dBase = constrain(nextPose.base - motion.current.base, -1L, 1L);
+  motion.current.base += dBase;
+  for (uint8_t i = 0; i < 3; ++i) {
+    const float rawD = nextPose.servo[i] - motion.current.servo[i];
+    if (fabsf(rawD) > maxStepDeg) clampedOut = true;
+    const float d = constrain(rawD, -maxStepDeg, maxStepDeg);
+    motion.current.servo[i] = constrain(motion.current.servo[i] + d,
+                                        float(cfg::MIN_DEG[i]), float(cfg::MAX_DEG[i]));
+  }
+  return true;
+}
+
 bool disableAllOutputs() {
   ++controlEpoch; ++poseRevision;
   digitalWrite(cfg::ENABLE_PIN, HIGH);
@@ -303,17 +433,20 @@ bool disableAllOutputs() {
   armed = false; halted = false; playing = false; waiting = false;
   streamRecording = false; streamPreMove = false; simFollowMode = false;
   resetServoTrim();
+  stopWebJog();
   motion.stop();
   mode = TEACH;
   return servosOff();
 }
 void haltWebMotion(const String &reason) {
   ++controlEpoch; ++poseRevision;
+  stopWebJog();
   motion.stop(); playing = waiting = false; halted = true;
   notice = reason;
 }
 bool writeServos() {
-  const bool movingNow = motion.active || motion.live || (!webOwner && (mode == PLAY || mode == PLAY_STREAM));
+  const bool movingNow = motion.active || motion.live || (webOwner && webJogKind != JOG_NONE) ||
+                         (!webOwner && (mode == PLAY || mode == PLAY_STREAM));
   const bool useTrim = cfg::ENABLE_MV_CLOSED_LOOP && !webOwner && !inAutoCal && !simFollowMode &&
                        (mode == PLAY || mode == PLAY_STREAM || mode == HOLD);
   for (uint8_t i = 0; i < cfg::SERVO_COUNT; ++i) {
@@ -322,6 +455,18 @@ bool writeServos() {
       deg = constrain(deg + servoTrim[i], float(cfg::MIN_DEG[i]), float(cfg::MAX_DEG[i]));
     if (cfg::REVERSE_SERVO[i]) deg = 180.0f - deg;
     const float us = cfg::MIN_US[i] + (cfg::MAX_US[i] - cfg::MIN_US[i]) * deg / 180.0f;
+    if (cfg::SERVO_LEDC_PIN[i] >= 0) {
+      constexpr float kMaxDuty = float((1UL << cfg::LEDC_BITS) - 1UL);
+      const uint16_t duty = uint16_t(lroundf(us * cfg::SERVO_HZ * kMaxDuty / 1000000.0f));
+      if (movingNow) {
+        if (duty == lastPWM[i]) continue; // Xuat min 16-bit (~0.027 deg) khi dang chay
+      } else if (lastPWM[i] != 0xFFFF && abs(int(duty) - int(lastPWM[i])) <= 2) {
+        continue;
+      }
+      ledcServoWrite(i, cfg::SERVO_LEDC_PIN[i], duty);
+      lastPWM[i] = duty;
+      continue;
+    }
     const uint16_t ticks = uint16_t(lroundf(us * cfg::SERVO_HZ * 4096.0f / 1000000.0f));
     if (movingNow) {
       if (ticks == lastPWM[i]) continue; // Xuat min tung 1 tick (~0.44 deg) khi dang chay
@@ -528,13 +673,14 @@ void startWebPoint() {
 }
 void sendStatus() {
   lastContact = millis();
-  Pose meas;
-  readPose(meas);
+  Pose meas = motion.current;
+  // Chi doc 60 mau ADC khi robot dang dung yen de KHONG lam khung chuyen dong (500ms) nhu luc chay!
+  if (!motion.active && !motion.live && webJogKind == JOG_NONE) readPose(meas);
   String json; json.reserve(2100);
   json = "{\"armed\":" + String(armed ? "true" : "false") +
          ",\"halted\":" + String(halted ? "true" : "false") +
          ",\"moving\":" + String(motion.active ? "true" : "false") +
-         ",\"following\":" + String(motion.live ? "true" : "false") +
+         ",\"following\":" + String((motion.live || webJogKind != JOG_NONE) ? "true" : "false") +
          ",\"playing\":" + String(playing ? "true" : "false") +
          ",\"pca\":" + String(pcaReady ? "true" : "false") +
          ",\"storage\":" + String(storageReady ? "true" : "false") +
@@ -550,7 +696,7 @@ void sendStatus() {
   for (uint8_t i = 0; i < cfg::SERVO_COUNT; ++i) {
     if (i) json += ',';
     json += "{\"name\":\"" + String(cfg::SERVO_NAME[i]) + "\",\"value\":" + String(motion.current.servo[i], 1) +
-            ",\"meas\":" + String(meas.servo[i], 1) + ",\"mv\":" + String(readMv(i)) +
+            ",\"meas\":" + String(meas.servo[i], 1) + ",\"mv\":" + String(lastMeasMv[i]) +
             ",\"min\":" + String(cfg::MIN_DEG[i]) + ",\"max\":" + String(cfg::MAX_DEG[i]) +
             ",\"target\":" + String(motion.target().servo[i], 1) +
             ",\"channel\":" + String(cfg::CHANNEL[i]) + ",\"start\":" + String(cfg::START_DEG[i]) + "}";
@@ -590,6 +736,7 @@ void setupWebRoutes() {
       reply(409, "Cần PCA9685 hoạt động và xác nhận đế đang tại mốc 0."); return;
     }
     Pose startNow;
+    for (uint8_t n = 0; n < 3; ++n) readPose(startNow); // Lam sach bo loc trung vi 3 mau truoc khi bat
     const bool hasFeedback = readPose(startNow);
     startNow.base = 0; // Nguoi dung da xac nhan de dang tai moc 0
     motion.current = hasFeedback ? startNow : initialPose();
@@ -615,6 +762,7 @@ void setupWebRoutes() {
     if (!epochRequired()) return;
     if (!armed || halted || !pcaReady) { reply(409, "Cần bật điều khiển hoặc mở khóa."); return; }
     if (motion.active || playing) { reply(409, "Robot đang chạy chuỗi."); return; }
+    stopWebJog();
     long mask;
     if (!numberArg("mask", 1, (1L << (cfg::SERVO_COUNT + 1)) - 1, mask)) { reply(400, "Chưa chọn khớp."); return; }
     if (server.arg("brake") == "1") {
@@ -684,6 +832,7 @@ void setupWebRoutes() {
   });
   server.on("/api/start", HTTP_POST, []() {
     if (!readyRequired()) return;
+    stopWebJog();
     if (!motion.start(initialPose(), cfg::RETURN_START_MS)) { reply(422, "Lỗi góc khởi tạo."); return; }
     ++poseRevision; lastTick = micros(); lastContact = millis();
     notice = "Đang về vị trí bắt đầu."; reply(200, notice);
@@ -789,11 +938,244 @@ void setupWebRoutes() {
     server.sendHeader("Content-Disposition", "attachment; filename=\"robotarm_diag.csv\"");
     server.send(200, "text/csv; charset=utf-8", csv);
   });
+  server.on("/api/jog", HTTP_POST, []() {
+    if (!epochRequired()) return;
+    if (!armed || halted || !pcaReady) { reply(409, "Cần bật điều khiển hoặc mở khóa."); return; }
+    if (motion.active || playing) { reply(409, "Robot đang chạy chuỗi."); return; }
+    const String kind = server.arg("kind");
+    lastContact = millis();
+    if (kind == "stop") {
+      if (webJogKind == JOG_MOVEL) { stopWebJog(); ++poseRevision; reply(200, "OK"); return; }
+      webJogTargetVel = 0.0f;
+      xyzVxTarget = xyzVyTarget = xyzVzTarget = 0.0f;
+      jogStopPending = false;
+      reply(200, "OK");
+      return;
+    }
+    if (kind == "nudge") {
+      // Nhap nhanh 1 phat: De xoay DUNG 1 xung (0.4 deg), Servo chay S-curve 260ms cuc em!
+      long ax = 0; float delta = 0.0f;
+      if (!numberArg("ax", 0, cfg::SERVO_COUNT, ax) || !floatArg("delta", -15.0f, 15.0f, delta)) {
+        reply(400, "Tham số nudge không hợp lệ."); return;
+      }
+      stopWebJog();
+      if (ax == 0) {
+        const int32_t nextB = constrain(motion.current.base + int32_t(lroundf(delta)), cfg::BASE_MIN, cfg::BASE_MAX);
+        const int32_t diff = nextB - motion.current.base;
+        if (diff != 0) {
+          stepPulse(diff > 0 ? 1 : -1);
+          motion.current.base += (diff > 0 ? 1 : -1);
+          ++poseRevision;
+        }
+        reply(200, "OK");
+        return;
+      }
+      Pose t = motion.current;
+      const uint8_t s = uint8_t(ax - 1);
+      t.servo[s] = constrain(t.servo[s] + delta, float(cfg::MIN_DEG[s]), float(cfg::MAX_DEG[s]));
+      motion.start(t, 260);
+      ++poseRevision;
+      lastTick = micros();
+      reply(200, "OK");
+      return;
+    }
+    if (kind == "nudge-xyz") {
+      float dx = 0, dy = 0, dz = 0;
+      if (!floatArg("dx", -5.0f, 5.0f, dx) || !floatArg("dy", -5.0f, 5.0f, dy) || !floatArg("dz", -5.0f, 5.0f, dz)) {
+        reply(400, "Tham số nudge XYZ không hợp lệ."); return;
+      }
+      stopWebJog();
+      motion.live = false;
+      fkArm(motion.current, movelX0, movelY0, movelZ0, movelP0);
+      movelX1 = movelX0 + dx; movelY1 = movelY0 + dy; movelZ1 = movelZ0 + dz;
+      Pose chk = motion.current; float usedP = movelP0;
+      if (!ikSolveArm(movelX1, movelY1, movelZ1, movelP0, chk, usedP, 20)) {
+        reply(422, "Đã tới giới hạn tầm với XYZ."); return;
+      }
+      movelP1 = usedP;
+      movelDurMs = 260;
+      movelStartMs = millis();
+      webJogKind = JOG_MOVEL;
+      lastTick = micros();
+      reply(200, "OK");
+      return;
+    }
+    motion.live = false;
+    jogStopPending = false;
+    lastJogPingMs = millis();
+    if (kind == "joint") {
+      long ax = 0; float vel = 0.0f;
+      if (!numberArg("ax", 0, cfg::SERVO_COUNT, ax) || !floatArg("vel", -120.0f, 120.0f, vel)) {
+        reply(400, "Tham số jog khớp không hợp lệ."); return;
+      }
+      if (webJogKind != JOG_JOINT || webJogAxis != uint8_t(ax)) {
+        // Bat dau tu 0 tuyet doi -> tang/giam toc S-curve bac 2 cuc em (khong giat, khong rung!)
+        webJogMidVel = webJogCurVel = 0.0f;
+        webJogBasePos = float(motion.current.base);
+      }
+      webJogKind = JOG_JOINT;
+      webJogAxis = uint8_t(ax);
+      webJogTargetVel = vel;
+      lastTick = micros();
+      reply(200, "OK");
+      return;
+    }
+    if (kind == "xyz") {
+      float vx = 0, vy = 0, vz = 0, pitch = 0;
+      if (!floatArg("vx", -15.0f, 15.0f, vx) || !floatArg("vy", -15.0f, 15.0f, vy) ||
+          !floatArg("vz", -15.0f, 15.0f, vz) || !floatArg("pitch", -175.0f, 85.0f, pitch)) {
+        reply(400, "Tham số jog XYZ không hợp lệ."); return;
+      }
+      if (webJogKind != JOG_XYZ) {
+        fkArm(motion.current, xyzCurX, xyzCurY, xyzCurZ, xyzCurPitch);
+        xyzVxMid = xyzVyMid = xyzVzMid = 0.0f;
+        xyzVxCur = xyzVyCur = xyzVzCur = 0.0f;
+      }
+      (void)pitch;
+      xyzVxTarget = vx; xyzVyTarget = vy; xyzVzTarget = vz;
+      webJogKind = JOG_XYZ;
+      lastTick = micros();
+      reply(200, "OK");
+      return;
+    }
+    reply(400, "Loại jog không hợp lệ.");
+  });
+  server.on("/api/xyz-go", HTTP_POST, []() {
+    if (!epochRequired()) return;
+    if (!armed || halted || !pcaReady) { reply(409, "Cần bật điều khiển hoặc mở khóa."); return; }
+    if (motion.active || playing) { reply(409, "Robot đang chạy chuỗi."); return; }
+    float tx = 0, ty = 0, tz = 0, pitch = 0;
+    if (!floatArg("x", -50.0f, 50.0f, tx) || !floatArg("y", -50.0f, 50.0f, ty) ||
+        !floatArg("z", -10.0f, 60.0f, tz) || !floatArg("pitch", -175.0f, 85.0f, pitch)) {
+      reply(400, "Tọa độ XYZ không hợp lệ."); return;
+    }
+    Pose endCheck = motion.current; float usedP = pitch;
+    if (!ikSolveArm(tx, ty, tz, pitch, endCheck, usedP)) {
+      reply(422, "Tọa độ nằm ngoài tầm với cánh tay."); return;
+    }
+    stopWebJog();
+    motion.live = false;
+    fkArm(motion.current, movelX0, movelY0, movelZ0, movelP0);
+    movelX1 = tx; movelY1 = ty; movelZ1 = tz; movelP1 = usedP;
+    const float dist = sqrtf((tx - movelX0) * (tx - movelX0) +
+                             (ty - movelY0) * (ty - movelY0) +
+                             (tz - movelZ0) * (tz - movelZ0));
+    movelDurMs = uint32_t(constrain(lroundf(dist / 10.0f * 1000.0f), 450L, 5000L));
+    movelStartMs = millis();
+    webJogKind = JOG_MOVEL;
+    lastTick = micros();
+    lastContact = millis();
+    notice = "Đang đi đường thẳng MoveL tới (X, Y, Z)...";
+    reply(200, notice);
+  });
   server.onNotFound([]() { reply(404, "Không tìm thấy đường dẫn."); });
 }
 
 void serviceWebMotion() {
   if (!armed || halted) return;
+  const uint32_t nowUs = micros();
+  if (webJogKind != JOG_NONE && uint32_t(nowUs - lastTick) >= cfg::TICK_US) {
+    const uint32_t elapsedUs = uint32_t(nowUs - lastTick);
+    lastTick = nowUs;
+    // Dung dt thuc te nhung chan <= 7.5ms (110 xung/s * 7.5ms = 0.82 < 1 xung) de KHONG BAO GIO mat xung STEP!
+    const float dt = constrain(float(elapsedUs) / 1000000.0f, 0.0005f, 0.0075f);
+    if (jogStopPending && int32_t(millis() - jogMinStopMs) >= 0) {
+      webJogTargetVel = 0.0f;
+      xyzVxTarget = xyzVyTarget = xyzVzTarget = 0.0f;
+      jogStopPending = false;
+    }
+    if ((webJogKind == JOG_JOINT || webJogKind == JOG_XYZ) &&
+        uint32_t(millis() - lastJogPingMs) > JOG_WATCHDOG_MS) {
+      webJogTargetVel = 0.0f;
+      xyzVxTarget = xyzVyTarget = xyzVzTarget = 0.0f;
+    }
+    const int32_t prevBase = motion.current.base;
+    if (webJogKind == JOG_JOINT) {
+      // Bo loc van toc S-curve bac 2 (2 tang tau=55ms -> tang/giam toc cuc em ~0.25s, KHONG rung lac!)
+      const float kAlpha = dt / (0.055f + dt);
+      webJogMidVel += (webJogTargetVel - webJogMidVel) * kAlpha;
+      webJogCurVel += (webJogMidVel - webJogCurVel) * kAlpha;
+      if (webJogAxis == 0) {
+        webJogBasePos = constrain(webJogBasePos + webJogCurVel * dt, float(cfg::BASE_MIN), float(cfg::BASE_MAX));
+        motion.current.base = int32_t(lroundf(webJogBasePos));
+      } else {
+        const uint8_t s = webJogAxis - 1;
+        motion.current.servo[s] = constrain(motion.current.servo[s] + webJogCurVel * dt,
+                                            float(cfg::MIN_DEG[s]), float(cfg::MAX_DEG[s]));
+      }
+      stepPulse(motion.current.base - prevBase);
+      if (uint32_t(micros() - lastServoWrite) >= cfg::SERVO_UPDATE_US)
+        if (!writeServos()) return;
+      if (webJogTargetVel == 0.0f && fabsf(webJogCurVel) < 0.25f && fabsf(webJogMidVel) < 0.25f) {
+        stopWebJog();
+        ++poseRevision;
+        if (!writeServos()) return;
+      }
+    } else if (webJogKind == JOG_XYZ) {
+      // Bo loc van toc S-curve bac 2 cho XYZ (~0.25s tang/phanh sieu em!)
+      const float kAlpha = dt / (0.055f + dt);
+      xyzVxMid += (xyzVxTarget - xyzVxMid) * kAlpha;
+      xyzVyMid += (xyzVyTarget - xyzVyMid) * kAlpha;
+      xyzVzMid += (xyzVzTarget - xyzVzMid) * kAlpha;
+      xyzVxCur += (xyzVxMid - xyzVxCur) * kAlpha;
+      xyzVyCur += (xyzVyMid - xyzVyCur) * kAlpha;
+      xyzVzCur += (xyzVzMid - xyzVzCur) * kAlpha;
+      const float nx = xyzCurX + xyzVxCur * dt;
+      const float ny = xyzCurY + xyzVyCur * dt;
+      const float nz = xyzCurZ + xyzVzCur * dt;
+      Pose nextPose = motion.current; float usedP = xyzCurPitch; bool clamped = false;
+      if (ikSolveArm(nx, ny, nz, xyzCurPitch, nextPose, usedP, 30) && applySafeIkPose(nextPose, dt, clamped)) {
+        if (clamped) {
+          float fx = nx, fy = ny, fz = nz, fp = usedP;
+          fkArm(motion.current, fx, fy, fz, fp);
+          xyzCurX = fx; xyzCurZ = fz; xyzCurPitch = fp;
+          xyzCurY = ny;
+        } else {
+          xyzCurX = nx; xyzCurY = ny; xyzCurZ = nz; xyzCurPitch = usedP;
+        }
+        stepPulse(motion.current.base - prevBase);
+        if (uint32_t(micros() - lastServoWrite) >= cfg::SERVO_UPDATE_US)
+          if (!writeServos()) return;
+      } else {
+        stopWebJog();
+        ++poseRevision;
+        notice = "Đã tới giới hạn tầm với XYZ.";
+        return;
+      }
+      if (xyzVxTarget == 0.0f && xyzVyTarget == 0.0f && xyzVzTarget == 0.0f &&
+          fabsf(xyzVxCur) < 0.08f && fabsf(xyzVyCur) < 0.08f && fabsf(xyzVzCur) < 0.08f &&
+          fabsf(xyzVxMid) < 0.08f && fabsf(xyzVyMid) < 0.08f && fabsf(xyzVzMid) < 0.08f) {
+        stopWebJog();
+        ++poseRevision;
+        if (!writeServos()) return;
+      }
+    } else if (webJogKind == JOG_MOVEL) {
+      const uint32_t el = uint32_t(millis() - movelStartMs);
+      const float t = (el >= movelDurMs) ? 1.0f : (float(el) / float(movelDurMs));
+      const float u = t * t * t * (10.0f + t * (-15.0f + 6.0f * t)); // Quintic S-curve
+      const float nx = movelX0 + (movelX1 - movelX0) * u;
+      const float ny = movelY0 + (movelY1 - movelY0) * u;
+      const float nz = movelZ0 + (movelZ1 - movelZ0) * u;
+      const float np = movelP0 + (movelP1 - movelP0) * u;
+      Pose nextPose = motion.current; float usedP = np; bool clamped = false;
+      if (ikSolveArm(nx, ny, nz, np, nextPose, usedP, 20) && applySafeIkPose(nextPose, dt, clamped)) {
+        stepPulse(motion.current.base - prevBase);
+        if (t >= 1.0f || uint32_t(micros() - lastServoWrite) >= cfg::SERVO_UPDATE_US)
+          if (!writeServos()) return;
+      } else {
+        stopWebJog();
+        ++poseRevision;
+        notice = "Đường thẳng MoveL chạm giới hạn tầm với.";
+        return;
+      }
+      if (t >= 1.0f) {
+        stopWebJog();
+        ++poseRevision;
+        notice = "Đã đến tọa độ (X, Y, Z).";
+      }
+    }
+    return;
+  }
   if ((motion.active || motion.live) && uint32_t(micros() - lastTick) >= cfg::TICK_US) {
     lastTick = micros();
     const int32_t prev = motion.current.base;
@@ -1454,6 +1836,7 @@ void setup() {
   }
   Wire.begin(cfg::SDA_PIN, cfg::SCL_PIN);
   Wire.setTimeOut(20);
+  for (uint8_t i = 0; i < cfg::SERVO_COUNT; ++i) ledcServoInit(i, cfg::SERVO_LEDC_PIN[i]);
   pcaReady = pwm.begin();
   if (pcaReady) {
     pwm.setPWMFreq(cfg::SERVO_HZ);
@@ -1478,6 +1861,8 @@ void setup() {
 }
 
 void loop() {
+  const bool movingFast = motion.active || motion.live || (webOwner && webJogKind != JOG_NONE) ||
+                          (!webOwner && (mode == PLAY || mode == PLAY_STREAM));
   handleSerial();
   pollAs5600();
   updateModeSwitch();
@@ -1501,5 +1886,6 @@ void loop() {
   }
   publishState();
   updateLeds();
-  delay(1);
+  // KHONG delay(1) khi robot dang chuyen dong -> nhip 500 Hz deu tam tap!
+  if (movingFast) yield(); else delay(1);
 }
