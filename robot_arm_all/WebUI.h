@@ -119,6 +119,8 @@ details.tools .row{margin-top:8px}
   background:#fff;border:1.5px solid #bfd0c6;color:var(--text);
 }
 .jog.holding,.jog-xyz.holding{background:var(--accent)!important;color:#fff!important;border-color:var(--accent)!important;transform:scale(.96)}
+.jog-xyz.diag{background:var(--surface2);border-color:#d2ded7;color:var(--muted)}
+.jog-xyz.diag em{font-size:19px}
 .jog em,.jog-xyz em{font-style:normal;font-size:17px;line-height:1}
 .pitch-btn{min-height:34px;padding:5px 6px;font-size:12.5px;border-radius:9px}
 .pitch-btn.active{background:var(--accent-soft);border-color:var(--accent);color:#0f4c46}
@@ -308,23 +310,23 @@ button.stop:hover:not(:disabled){background:#a81818}
     <div class="pad-box">
       <p class="pad-title">Mặt phẳng XY (nhấp 5mm / giữ chạy)</p>
       <div class="dpad">
-        <div></div>
-        <button class="jog-xyz" data-c="x" data-dir="1" type="button"><em>▲</em>Tiến +X</button>
-        <div></div>
-        <button class="jog-xyz" data-c="y" data-dir="1" type="button"><em>◀</em>Trái +Y</button>
+        <button class="jog-xyz diag" data-dx="1" data-dy="1" type="button" title="Tiến trái"><em>↖</em></button>
+        <button class="jog-xyz" data-dx="1" type="button"><em>▲</em>Tiến +X</button>
+        <button class="jog-xyz diag" data-dx="1" data-dy="-1" type="button" title="Tiến phải"><em>↗</em></button>
+        <button class="jog-xyz" data-dy="1" type="button"><em>◀</em>Trái +Y</button>
         <div class="mid">XY</div>
-        <button class="jog-xyz" data-c="y" data-dir="-1" type="button"><em>▶</em>Phải −Y</button>
-        <div></div>
-        <button class="jog-xyz" data-c="x" data-dir="-1" type="button"><em>▼</em>Lùi −X</button>
-        <div></div>
+        <button class="jog-xyz" data-dy="-1" type="button"><em>▶</em>Phải −Y</button>
+        <button class="jog-xyz diag" data-dx="-1" data-dy="1" type="button" title="Lùi trái"><em>↙</em></button>
+        <button class="jog-xyz" data-dx="-1" type="button"><em>▼</em>Lùi −X</button>
+        <button class="jog-xyz diag" data-dx="-1" data-dy="-1" type="button" title="Lùi phải"><em>↘</em></button>
       </div>
     </div>
 
     <div class="pad-box">
       <p class="pad-title">Độ cao Z (nhấp 5mm / giữ chạy)</p>
       <div class="pair-col">
-        <button class="jog-xyz" data-c="z" data-dir="1" type="button"><em>▲</em>Lên +Z</button>
-        <button class="jog-xyz" data-c="z" data-dir="-1" type="button"><em>▼</em>Xuống −Z</button>
+        <button class="jog-xyz" data-dz="1" type="button"><em>▲</em>Lên +Z</button>
+        <button class="jog-xyz" data-dz="-1" type="button"><em>▼</em>Xuống −Z</button>
       </div>
     </div>
   </div>
@@ -789,21 +791,19 @@ function sendXyzStep(dx, dy, dz, pitchOverride, immediate) {
   return true;
 }
 
-let xyzCoord = '', xyzDir = 0;
+let xyzUx = 0, xyzUy = 0, xyzUz = 0;
 function startXyzJog(btn) {
   if (!canMove()) return;
   stopJog();
   stopXyzJog();
   xyzBtn = btn;
-  xyzCoord = btn.dataset.c;
-  xyzDir = Number(btn.dataset.dir);
+  const rx = Number(btn.dataset.dx || 0), ry = Number(btn.dataset.dy || 0), rz = Number(btn.dataset.dz || 0);
+  const len = Math.hypot(rx, ry, rz) || 1;
+  xyzUx = rx / len; xyzUy = ry / len; xyzUz = rz / len;
   xyzHeld = false;
   btn.classList.add('holding');
-  const c = xyzCoord, dir = xyzDir;
-  const spd = 8.5; // 8.5 cm/s S-curve bac 2 sieu em tren ESP32
-  const vx = c === 'x' ? dir * spd : 0;
-  const vy = c === 'y' ? dir * spd : 0;
-  const vz = c === 'z' ? dir * spd : 0;
+  const spd = 8.5; // 8.5 cm/s S-curve bac 2 sieu em tren ESP32 (di cheo cung dung 8.5 cm/s!)
+  const vx = +(xyzUx * spd).toFixed(2), vy = +(xyzUy * spd).toFixed(2), vz = +(xyzUz * spd).toFixed(2);
   $('xyzWarn').textContent = '';
   xyzDelay = setTimeout(() => {
     xyzDelay = null;
@@ -823,21 +823,20 @@ function stopXyzJog() {
   if (xyzTimer) { clearInterval(xyzTimer); xyzTimer = null; }
   if (xyzLinTimer) { clearInterval(xyzLinTimer); xyzLinTimer = null; }
   if (xyzBtn) { xyzBtn.classList.remove('holding'); xyzBtn = null; }
-  if (wasPendingTap && xyzCoord && state && state.armed && !state.halted) {
-    // Nhap nhanh (< 150ms): nhich dung 5 mm bang S-curve 260ms cuc em!
+  if (wasPendingTap && (xyzUx || xyzUy || xyzUz) && state && state.armed && !state.halted) {
+    // Nhap nhanh (< 150ms): nhich dung 5 mm theo huong thang hoac cheo bang S-curve 260ms!
     const s = 0.5;
     sendJogApi({
       kind: 'nudge-xyz',
-      dx: xyzCoord === 'x' ? xyzDir * s : 0,
-      dy: xyzCoord === 'y' ? xyzDir * s : 0,
-      dz: xyzCoord === 'z' ? xyzDir * s : 0
+      dx: +(xyzUx * s).toFixed(2),
+      dy: +(xyzUy * s).toFixed(2),
+      dz: +(xyzUz * s).toFixed(2)
     });
   } else if (xyzHeld && state && state.armed && !state.halted) {
     sendJogApi({kind: 'stop'});
   }
   xyzHeld = false;
-  xyzCoord = '';
-  xyzDir = 0;
+  xyzUx = xyzUy = xyzUz = 0;
 }
 
 function showTab(which) {

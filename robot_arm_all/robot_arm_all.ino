@@ -99,7 +99,7 @@ void sampleDiagLog() {
   if (webOwner || inAutoCal || diagCount >= MAX_DIAG_SAMPLES) return;
   if (mode != PLAY && mode != PLAY_STREAM && !(mode == HOLD && diagCount > 0 && uint32_t(millis() - diagStartMs) < 30000)) return;
   const uint32_t now = millis();
-  if (diagCount > 0 && uint32_t(now - lastDiagAt) < 150) return;
+  if (diagCount > 0 && uint32_t(now - lastDiagAt) < 250) return;
   if (diagCount == 0) diagStartMs = now;
   lastDiagAt = now;
   Pose realP; readPose(realP);
@@ -236,8 +236,14 @@ uint16_t mvFromDeg(uint8_t s, float deg) {
   const float mv = float(potCal.mvA[s]) + (deg - float(potCal.degA[s])) * slopeMvPerDeg;
   return uint16_t(constrain(lroundf(mv), long(cfg::POT_MV_MIN), long(cfg::POT_MV_MAX)));
 }
+float trimPrevCmd[cfg::SERVO_COUNT] = {};
+uint8_t trimStillCnt[cfg::SERVO_COUNT] = {};
 void resetServoTrim() {
-  for (uint8_t i = 0; i < cfg::SERVO_COUNT; ++i) servoTrim[i] = 0.0f;
+  for (uint8_t i = 0; i < cfg::SERVO_COUNT; ++i) {
+    servoTrim[i] = 0.0f;
+    trimPrevCmd[i] = motion.current.servo[i];
+    trimStillCnt[i] = 0;
+  }
 }
 bool writeServos();
 void updateMvClosedLoop() {
@@ -247,11 +253,17 @@ void updateMvClosedLoop() {
   if (uint32_t(now - lastTrimAt) < cfg::MV_TRIM_INTERVAL_MS) return;
   lastTrimAt = now;
   bool changed = false;
-  // Khi dang chay nhanh giam buoc bu (0.25 deg) de khong xung dot quy dao; khi cham/dung bu manh hon (0.6 deg).
-  const bool fastMove = motion.active || (mode == PLAY_STREAM && playRate > 0.35f);
-  const float maxStep = fastMove ? 0.25f : cfg::MV_TRIM_MAX_STEP;
-  // Chi bu 4 khop tay (0..3), BO QUA kep (4) va bo qua khi goc dang cham bien MIN/MAX.
+  // Chi bu 4 khop tay (0..3), BO QUA kep (4). KHONG bu khi khop dang chay nhanh (tranh danh nhau voi tre servo!).
   for (uint8_t s = 0; s + 1 < cfg::SERVO_COUNT; ++s) {
+    const float dCmd = fabsf(motion.current.servo[s] - trimPrevCmd[s]);
+    trimPrevCmd[s] = motion.current.servo[s];
+    if (dCmd > 0.4f) {
+      trimStillCnt[s] = 0;
+      if (fabsf(servoTrim[s]) >= 0.1f) { servoTrim[s] *= 0.85f; changed = true; }
+      else servoTrim[s] = 0.0f;
+      continue;
+    }
+    if (trimStillCnt[s] < 1) { ++trimStillCnt[s]; continue; } // Doi 100ms cho servo on dinh roi bu ngay!
     if (motion.current.servo[s] <= cfg::MIN_DEG[s] + 1.0f ||
         motion.current.servo[s] >= cfg::MAX_DEG[s] - 1.0f) continue;
     const uint16_t actualMv = readMvClean(s);
@@ -263,7 +275,7 @@ void updateMvClosedLoop() {
                                 float(int(potCal.mvB[s]) - int(potCal.mvA[s]));
     const float errDeg = float(errMv) * slopeDegPerMv;
     if (fabsf(errDeg) > 25.0f) continue; // Bo qua xung nhieu EMI dot bien > 25 deg
-    const float step = constrain(errDeg * cfg::MV_TRIM_GAIN, -maxStep, maxStep);
+    const float step = constrain(errDeg * cfg::MV_TRIM_GAIN, -cfg::MV_TRIM_MAX_STEP, cfg::MV_TRIM_MAX_STEP);
     const float next = constrain(servoTrim[s] + step, -cfg::MV_TRIM_MAX_DEG, cfg::MV_TRIM_MAX_DEG);
     if (fabsf(next - servoTrim[s]) >= 0.05f) { servoTrim[s] = next; changed = true; }
   }
@@ -1267,9 +1279,15 @@ void serviceStreamRecord() {
   }
   if (++streamCount >= cfg::MAX_STREAM_FRAMES) stopStreamRecording();
 }
+inline float withRepeatOffset(uint8_t i, float deg) {
+  if (i == 1) deg += cfg::REPEAT_ELBOW_OFFSET;
+  else if (i == 2) deg += cfg::REPEAT_WRIST_PITCH_OFFSET;
+  return constrain(deg, float(cfg::MIN_DEG[i]), float(cfg::MAX_DEG[i]));
+}
 void startBtnLeg(uint32_t ms) {
   waiting = false;
-  const Pose dst = poseOf(points[playIndex]);
+  Pose dst = poseOf(points[playIndex]);
+  for (uint8_t i = 0; i < cfg::SERVO_COUNT; ++i) dst.servo[i] = withRepeatOffset(i, dst.servo[i]);
   // Giam dan / reset luong bu cu khi doi diem de khong bi vot lo (overshoot) khi thu tay ve.
   for (uint8_t i = 0; i + 1 < cfg::SERVO_COUNT; ++i) {
     if (fabsf(dst.servo[i] - motion.current.servo[i]) > 25.0f) servoTrim[i] = 0.0f;
@@ -1301,7 +1319,7 @@ void startStreamPlayback(bool loop) {
   Pose first = motion.current;
   first.base = constrain(int32_t(streamBuf[0].base), cfg::BASE_MIN, cfg::BASE_MAX);
   for (uint8_t i = 0; i < cfg::SERVO_COUNT; ++i)
-    first.servo[i] = constrain(streamBuf[0].deciDeg[i] / 10.0f, float(cfg::MIN_DEG[i]), float(cfg::MAX_DEG[i]));
+    first.servo[i] = withRepeatOffset(i, streamBuf[0].deciDeg[i] / 10.0f);
   if (!motion.start(first, cfg::RETURN_MS)) return;
   resetDiagLog();
   lastTick = micros(); streamPreMove = true; waiting = false; mode = PLAY_STREAM;
@@ -1416,11 +1434,12 @@ void serviceBtnMotion() {
       return;
     }
     const uint8_t G = cfg::SERVO_COUNT - 1; // kep
-    // 1) Moi tick 2 ms: day thoi gian phat theo he so toc do (giu dung hinh dang quy dao,
-    //    chi lam cham lai o doan tay di qua nhanh), roi buoc de theo tung xung.
-    if (uint32_t(micros() - lastTick) >= cfg::TICK_US) {
-      lastTick = micros();
-      const float dtR = cfg::TICK_US / 1000000.0f, segS = cfg::STREAM_SAMPLE_MS / 1000.0f;
+    // 1) Moi tick >= 2 ms: dung dt thuc te (<= 7.5ms) de phat dung toc do luc day, KHONG bi cham/do!
+    const uint32_t nowUs = micros();
+    if (uint32_t(nowUs - lastTick) >= cfg::TICK_US) {
+      const float dtR = constrain(float(uint32_t(nowUs - lastTick)) / 1000000.0f, 0.0005f, 0.0075f);
+      lastTick = nowUs;
+      const float segS = cfg::STREAM_SAMPLE_MS / 1000.0f;
       const float lastIdx = float(streamCount - 1);
       if (streamT < lastIdx) {
         playRate = fminf(playRate + cfg::STREAM_RATE_ACCEL * dtR, streamRateTarget());
@@ -1433,8 +1452,10 @@ void serviceBtnMotion() {
       const float tb = streamBuf[idx].base + (streamBuf[idx + 1].base - streamBuf[idx].base) * frac;
       const int32_t delta = int32_t(lroundf(tb)) - motion.current.base;
       if (delta != 0) { motion.current.base += (delta > 0 ? 1 : -1); stepPulse(delta); }
-      for (uint8_t i = 0; i < cfg::SERVO_COUNT; ++i)
-        streamTarget[i] = (streamBuf[idx].deciDeg[i] + (streamBuf[idx + 1].deciDeg[i] - streamBuf[idx].deciDeg[i]) * frac) / 10.0f;
+      for (uint8_t i = 0; i < cfg::SERVO_COUNT; ++i) {
+        const float deg = (streamBuf[idx].deciDeg[i] + (streamBuf[idx + 1].deciDeg[i] - streamBuf[idx].deciDeg[i]) * frac) / 10.0f;
+        streamTarget[i] = withRepeatOffset(i, deg);
+      }
     }
     // 2) Moi 20 ms: 4 khop tay bam thang quy dao (da gioi han toc do o buoc 1), kep chay rieng.
     if (uint32_t(micros() - lastServoWrite) < cfg::SERVO_UPDATE_US) return;
@@ -1457,7 +1478,7 @@ void serviceBtnMotion() {
         Pose first = motion.current;
         first.base = constrain(int32_t(streamBuf[0].base), cfg::BASE_MIN, cfg::BASE_MAX);
         for (uint8_t i = 0; i < cfg::SERVO_COUNT; ++i)
-          first.servo[i] = constrain(streamBuf[0].deciDeg[i] / 10.0f, float(cfg::MIN_DEG[i]), float(cfg::MAX_DEG[i]));
+          first.servo[i] = withRepeatOffset(i, streamBuf[0].deciDeg[i] / 10.0f);
         if (motion.start(first, 2500)) { lastTick = micros(); streamPreMove = true; waiting = false; }
         else mode = HOLD;
       } else mode = HOLD;

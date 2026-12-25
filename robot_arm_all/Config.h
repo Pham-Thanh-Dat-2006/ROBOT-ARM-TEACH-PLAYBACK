@@ -66,7 +66,7 @@ constexpr int16_t CAL_DEG_B[SERVO_COUNT] = {120,  150,  150,  150,  155};
 constexpr uint16_t CAL_MV_A[SERVO_COUNT] = {590,  940,  2494, 653,  3079};
 constexpr uint16_t CAL_MV_B[SERVO_COUNT] = {1715, 2072, 1327, 2482, 1675};
 constexpr uint16_t POT_MV_MIN = 15, POT_MV_MAX = 3280;
-constexpr uint8_t POT_SAMPLES = 12;
+constexpr uint8_t POT_SAMPLES = 6;
 
 // 3 nut bam + 3 den LED (khop mach hien tai).
 constexpr uint8_t BTN_TEACH = 13, BTN_SAVE = 14, BTN_REPEAT = 25;
@@ -74,31 +74,35 @@ constexpr uint8_t LED_TEACH = 26, LED_SAVE = 18, LED_REPEAT = 4;
 constexpr uint32_t LONG_PRESS_MS = 1500, DEBOUNCE_MS = 30, SAVE_LED_MS = 400;
 
 // Thoi gian & ghi lien tuc (RDP + Catmull-Rom Spline + Auto-Grip).
-constexpr uint32_t DEFAULT_MOVE_MS = 2500, DEFAULT_HOLD_MS = 500;
-constexpr uint32_t RETURN_MS = 3500, RETURN_START_MS = 3500, ARM_RETURN_MS = 2800;
+constexpr uint32_t DEFAULT_MOVE_MS = 1600, DEFAULT_HOLD_MS = 400;
+constexpr uint32_t RETURN_MS = 2200, RETURN_START_MS = 3500, ARM_RETURN_MS = 2800;
 constexpr uint16_t MAX_STREAM_FRAMES = 2400;  // 2400 x 40ms = 96 giay ghi lien tuc (~28 KB RAM)
 constexpr uint32_t STREAM_SAMPLE_MS = 40;     // 25 Hz: bat tron ven hanh dong nhanh
 constexpr float STREAM_EMA_ALPHA = 0.70f;     // Tre cuc thap (~55ms) de khong mat dong tac nhanh
-constexpr uint8_t STREAM_SMOOTH_PASSES = 1;   // 1 luot lam phang nhe, giu nguyen dinh goc nhanh
+constexpr uint8_t STREAM_SMOOTH_PASSES = 1;   // 1 luot lam phang nhe, giu nguyen do sau diem gap
 constexpr float RDP_EPSILON_DEG = 1.5f;
-constexpr float STREAM_MAX_DPS = 52.0f;
-constexpr float STREAM_MAX_ACCEL = 80.0f;
+constexpr float STREAM_MAX_DPS = 60.0f;
+constexpr float STREAM_MAX_ACCEL = 110.0f;
 // Phat lai ghi lien tuc: giu dung hinh dang duong di, chi tu cham lai o doan tay di qua nhanh.
 constexpr float STREAM_PLAY_SPEED = 1.0f;   // 1.0 = dung toc do luc day; 0.7 = cham hon 30%
-constexpr float STREAM_RATE_ACCEL = 3.0f;   // Do muot khi tang/giam toc (1/s)
-constexpr uint8_t STREAM_LOOKAHEAD = 30;    // 30 x 40ms = nhin truoc 1.2s de giam toc som
+constexpr float STREAM_RATE_ACCEL = 4.0f;   // Do muot khi tang/giam toc (1/s)
+constexpr uint8_t STREAM_LOOKAHEAD = 15;    // 15 x 40ms = nhin truoc 0.6s (khong bi bop cham oan)
 constexpr float GRIPPER_PLAY_DPS = 120.0f;  // Toc do rieng cua kep khi phat lai
 constexpr float GRIPPER_PLAY_ACCEL = 400.0f;
 
 constexpr bool GRIPPER_AUTO_CLOSE = true;
 constexpr int16_t GRIPPER_CLOSE_THRESHOLD = 120;
 constexpr int16_t GRIPPER_CLOSED_DEG = 155;
-// Vong kin bu dien ap mV (chong vong trong luc & lech goc cho 4 khop tay, bo qua kep).
+// Bu goc tinh rieng chi khi phat lai REPEAT (khong anh huong Web Manual & du lieu SAVE):
+// Khuyu (s=1): so duong = nang cao hon (+2.5 deg ~ +1.3 cm); Co tay gap (s=2): so am = ngang len troi (-10 deg).
+constexpr float REPEAT_ELBOW_OFFSET = 2.5f;
+constexpr float REPEAT_WRIST_PITCH_OFFSET = -10.0f;
+// Vong kin bu dien ap mV (chi bu em khi khop dung/cham, chong vong trong luc cho 4 khop tay).
 constexpr bool ENABLE_MV_CLOSED_LOOP = true;
-constexpr uint16_t MV_DEADBAND = 18;         // +-18 mV (~1.2 deg) khong bu de chong rung
-constexpr uint32_t MV_TRIM_INTERVAL_MS = 60; // Cap nhat bu ~16 Hz
-constexpr float MV_TRIM_GAIN = 0.18f;        // He so bu em
-constexpr float MV_TRIM_MAX_STEP = 0.6f;     // Toi da 0.6 deg moi 60ms
-constexpr float MV_TRIM_MAX_DEG = 12.0f;     // Gioi han bu an toan +-12 deg
+constexpr uint16_t MV_DEADBAND = 10;          // +-10 mV (~0.75 deg) bam diem chinh xac hon ma khong rung
+constexpr uint32_t MV_TRIM_INTERVAL_MS = 100; // 10 Hz (cham hon tre co khi servo -> khong hunting)
+constexpr float MV_TRIM_GAIN = 0.14f;         // He so bu em
+constexpr float MV_TRIM_MAX_STEP = 0.35f;     // Toi da 0.35 deg moi 100ms
+constexpr float MV_TRIM_MAX_DEG = 8.0f;       // Gioi han bu an toan +-8 deg
 constexpr uint32_t CALIBRATION_VERSION = 4;
 }
