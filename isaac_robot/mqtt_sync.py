@@ -18,12 +18,12 @@ MQTT_ROOM = 'duy_robotarm_01'
 # Truc de: 4.5 vong step x 200 xung/vong (Full step) = 900 xung / 1 vong de (2*pi rad)
 BASE_PULSES_PER_RAD = (4.5 * 200.0) / (2.0 * math.pi)
 
-# Goc servo (do) tuong ung voi 0 rad trong Isaac Sim (da test thuc te)
+# Goc servo (do) tuong ung voi 0 rad trong Isaac Sim (da hieu chinh theo tu the chu L thuc te)
 ZERO_DEG = {
-    'shoulder': 20.0,
-    'elbow': 125.0,
+    'shoulder': 64.2,
+    'elbow': 102.6,
     'wrist_pitch': 180.0,
-    'wrist_roll': 112.0,
+    'wrist_roll': 136.8,
 }
 
 # Chieu quay (+1.0 hoac -1.0). Neu khop nao trong Isaac Sim quay nguoc robot that thi doi dau o day.
@@ -44,19 +44,19 @@ REAL_TO_SIM_SCALE = {
     'wrist_roll': 1.0,
 }
 
-# Bu goc tinh trong Isaac Sim (don vi: do). De 0.0 vi ZERO_DEG da test khop thuc te.
+# Bu goc tinh trong Isaac Sim (don vi: do). Da hieu chinh theo tu the chu L thuc te.
 SIM_OFFSET_DEG = {
     'base_yaw': 0.0,
     'shoulder': 0.0,
     'elbow': 0.0,
-    'wrist_pitch': 30.0,
+    'wrist_pitch': 14.1,
     'wrist_roll': 0.0,
 }
 
-# Kep: Isaac Sim 0.0 rad = dong, -0.65 rad = mo | Robot that: 155 deg = dong, 10 deg = mo
+# Kep: Isaac Sim 0.0 rad = dong, -0.65 rad = mo | Robot that: 155 deg = dong, 0 deg = mo
 GRIPPER_SIM_OPEN_RAD = -0.65
 GRIPPER_SIM_CLOSED_RAD = 0.0
-GRIPPER_REAL_OPEN_DEG = 10.0
+GRIPPER_REAL_OPEN_DEG = 0.0
 GRIPPER_REAL_CLOSED_DEG = 155.0
 
 
