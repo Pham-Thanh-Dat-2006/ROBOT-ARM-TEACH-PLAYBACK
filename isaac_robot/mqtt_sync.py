@@ -21,7 +21,7 @@ BASE_PULSES_PER_RAD = (4.5 * 200.0) / (2.0 * math.pi)
 # Goc servo (do) tuong ung voi 0 rad trong Isaac Sim (da hieu chinh theo tu the chu L thuc te)
 ZERO_DEG = {
     'shoulder': 64.2,
-    'elbow': 102.6,
+    'elbow': 67.6,
     'wrist_pitch': 180.0,
     'wrist_roll': 136.8,
 }
