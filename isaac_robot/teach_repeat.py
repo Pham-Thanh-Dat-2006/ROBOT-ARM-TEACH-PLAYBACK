@@ -44,6 +44,46 @@ def main():
         omni.usd.get_context().open_stage(str(args.scene.resolve()))
         while omni.usd.get_context().get_stage_loading_status()[2] > 0:
             app.update()
+        # Dat canh tay len hop de dieu khien (trang/den, 3 nut vang + 3 LED) giong robot that
+        # chi trong che do hien thi/Digital Twin (giu nguyen san cho --demo-test / --replay-test).
+        if not args.demo_test and not args.replay_test:
+            from pxr import UsdGeom, UsdPhysics, Gf
+            st = omni.usd.get_context().get_stage()
+            box_h = 0.080
+            # Ha mat ban xuong z = -0.080 m de hop de (cao 8 cm) dung tren mat ban, chan robot o z = 0
+            fl = st.GetPrimAtPath('/World/Floor')
+            if fl.IsValid():
+                op = fl.GetAttribute('xformOp:translate')
+                if op.IsValid():
+                    op.Set(Gf.Vec3d(0.0, 0.0, -box_h - 0.025))
+                UsdGeom.Gprim(fl).CreateDisplayColorAttr([Gf.Vec3f(0.42, 0.34, 0.26)])
+            wp = st.GetPrimAtPath('/World/Workpiece')
+            if wp.IsValid():
+                op = wp.GetAttribute('xformOp:translate')
+                if op.IsValid():
+                    cur = op.Get()
+                    op.Set(Gf.Vec3d(float(cur[0]), float(cur[1]), -box_h + 0.012))
+            UsdGeom.Xform.Define(st, '/World/BaseBox')
+            def _make_part(path, pos, scale, rgb, collide=False):
+                c = UsdGeom.Cube.Define(st, path)
+                c.CreateSizeAttr(1.0)
+                c.AddTranslateOp().Set(Gf.Vec3d(*pos))
+                c.AddScaleOp().Set(Gf.Vec3f(*scale))
+                c.CreateDisplayColorAttr([Gf.Vec3f(*rgb)])
+                if collide:
+                    UsdPhysics.CollisionAPI.Apply(c.GetPrim())
+            # Than hop trang (22 x 19 x 7.5 cm) + mat tren den (flush z = 0 ngay duoi chan robot)
+            _make_part('/World/BaseBox/Body', (0.0, 0.0, -0.0425), (0.22, 0.19, 0.075), (0.92, 0.93, 0.95), True)
+            _make_part('/World/BaseBox/TopPlate', (0.0, 0.0, -0.0025), (0.224, 0.194, 0.005), (0.10, 0.11, 0.13), True)
+            # Cong tac nguon den + 3 nut vang (TEACH/SAVE/REPEAT) + 3 den LED (Do/Vang/Xanh) mat truoc (-Y)
+            _make_part('/World/BaseBox/PowerSwitch', (-0.065, -0.098, -0.046), (0.018, 0.008, 0.024), (0.08, 0.08, 0.09))
+            for idx_b, (bx, led_rgb) in enumerate([
+                (0.005, (0.90, 0.18, 0.18)),
+                (0.036, (0.96, 0.72, 0.10)),
+                (0.067, (0.15, 0.82, 0.30)),
+            ]):
+                _make_part(f'/World/BaseBox/Btn{idx_b}', (bx, -0.099, -0.052), (0.016, 0.010, 0.016), (0.96, 0.80, 0.10))
+                _make_part(f'/World/BaseBox/Led{idx_b}', (bx, -0.098, -0.032), (0.009, 0.008, 0.009), led_rgb)
         if not args.headless:
             from omni.kit.viewport.utility import get_active_viewport
             viewport=get_active_viewport()
