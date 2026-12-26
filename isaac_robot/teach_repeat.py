@@ -266,10 +266,7 @@ def main():
                         for i in independent:
                             n = names[i]
                             if n in rx:
-                                val = float(np.clip(rx[n], low[i], high[i]))
-                                desired[i] = val
-                                if i in models:
-                                    models[i].set_value(val * (180/np.pi if angular[i] else 1))
+                                desired[i] = float(np.clip(rx[n], low[i], high[i]))
                 else:
                     for i, model in models.items():
                         desired[i] = model.get_value_as_float() / (180/np.pi if angular[i] else 1)
@@ -296,8 +293,10 @@ def main():
                         if args.demo_test:
                             save()
                         show('DEMO RESULT: '+json.dumps(state['demo_result']))
-                eff_rate = (rate * 8.0) if state['mqtt_mode'] == 'real_to_sim' else rate
-                target += np.clip(desired-target, -eff_rate*dt, eff_rate*dt)
+                if state['mqtt_mode'] == 'real_to_sim':
+                    target[independent] = desired[independent]
+                else:
+                    target += np.clip(desired-target, -rate*dt, rate*dt)
             for name, spec in couplings.items():
                 target[names.index(name)] = target[names.index(spec['source'])]*spec['ratio']
             robot.set_dof_position_targets([np.clip(target, low, high)[controlled].tolist()],dof_indices=controlled)
@@ -440,6 +439,12 @@ def main():
             tele_state['prev_q'] = q_now.copy()
 
             sim_rx = st['sim_targets']
+            if state['mqtt_mode'] == 'real_to_sim' and sim_rx is not None:
+                for i in independent:
+                    n = names[i]
+                    if n in sim_rx and i in models:
+                        val = float(np.clip(sim_rx[n], low[i], high[i]))
+                        models[i].set_value(val * (180/np.pi if angular[i] else 1))
             for jname in ['base_yaw', 'shoulder', 'elbow', 'wrist_pitch', 'wrist_roll', 'gripper']:
                 if jname not in names:
                     continue

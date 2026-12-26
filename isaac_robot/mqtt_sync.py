@@ -97,7 +97,8 @@ class IsaacMqttBridge:
             client.on_connect = self._on_connect
             client.on_disconnect = self._on_disconnect
             client.on_message = self._on_message
-            client.connect_async(self.host, self.port, keepalive=30)
+            client.reconnect_delay_set(min_delay=1, max_delay=5)
+            client.connect_async(self.host, self.port, keepalive=15)
             client.loop_start()
             self._client = client
             self.error = None
