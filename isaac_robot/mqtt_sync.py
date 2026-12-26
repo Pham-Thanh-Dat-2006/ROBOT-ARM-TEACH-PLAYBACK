@@ -40,7 +40,7 @@ REAL_TO_SIM_SCALE = {
     'base_yaw': 1.0,
     'shoulder': 1.0,
     'elbow': 1.0,
-    'wrist_pitch': 0.50,
+    'wrist_pitch': 0.79,
     'wrist_roll': 1.0,
 }
 
@@ -49,7 +49,7 @@ SIM_OFFSET_DEG = {
     'base_yaw': 0.0,
     'shoulder': 0.0,
     'elbow': 0.0,
-    'wrist_pitch': 14.1,
+    'wrist_pitch': 52.6,
     'wrist_roll': 0.0,
 }
 
@@ -205,7 +205,7 @@ class IsaacMqttBridge:
 
         def to_deg(name):
             sim_deg = math.degrees(float(joint_map.get(name, 0.0))) - SIM_OFFSET_DEG[name]
-            deg = ZERO_DEG[name] + SIGN[name] * sim_deg
+            deg = ZERO_DEG[name] + SIGN[name] * sim_deg / REAL_TO_SIM_SCALE[name]
             return max(0.0, min(180.0, deg))
 
         grip_rad = float(joint_map.get('gripper', 0.0))
